@@ -174,7 +174,7 @@ async function onMessage(sock, msg) {
   }
 
   log.info(`OK       ${sender}${isOwner ? ' (owner)' : isWhitelisted ? '' : ' (publik)'} -> ${config.prefix}${name}`);
-  await cmd.run({ sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply });
+  await cmd.run({ sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply, pendingPlay });
 }
 
 // ---------- Koneksi WhatsApp ----------
