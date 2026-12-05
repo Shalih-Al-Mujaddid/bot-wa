@@ -1,0 +1,15 @@
+services:
+  wa-bot:
+    build: .
+    container_name: wa-whitelist-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3030
+      DATA_DIR: /data
+    ports:
+      - "${PORT:-3030}:3030"
+    volumes:
+      - ./data:/data

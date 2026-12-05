@@ -1,0 +1,309 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const pino = require('pino');
+const qrcode = require('qrcode-terminal');
+const {
+  default: makeWASocket,
+  useMultiFileAuthState,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  makeCacheableSignalKeyStore,
+  Browsers,
+} = require('@whiskeysockets/baileys');
+
+const config = require('./config');
+const db = require('./db');
+const { commands } = require('./commands');
+const { startAdminApi } = require('./adminApi');
+const { log, getSenderNumber, extractText, toNum, jidToNumber, isParticipantAdmin } = require('./utils');
+
+// Muat prefix tersimpan dari SQLite jika ada
+const savedPrefix = db.getSetting('prefix');
+if (savedPrefix) config.prefix = savedPrefix;
+
+const LINK_REGEX = /(?:https?:\/\/|www\.|chat\.whatsapp\.com\/)\S+/i;
+
+// ---------- Validasi konfigurasi ----------
+if (config.owners.length === 0) {
+  log.error('OWNER_NUMBERS belum diisi / tidak valid di file .env (contoh: 628123456789).');
+  process.exit(2); // 2 = jangan di-restart otomatis
+}
+
+const sessionDir = path.join(config.dataDir, 'session');
+fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
+if (process.platform !== 'win32') { try { fs.chmodSync(sessionDir, 0o700); } catch {} }
+
+const baileysLogger = pino({ level: 'warn' });
+const startedAt = Date.now();
+const runtime = {
+  startedAt,
+  connection: 'close',
+  since: Date.now(),
+  attempts: 0,
+  user: null,
+  qr: null,
+  pairingCode: null,
+};
+
+// ---------- Rate limit (anti flood), owner dikecualikan ----------
+const hits = new Map();
+function rateLimited(sender) {
+  const now = Date.now();
+  const arr = (hits.get(sender) || []).filter((t) => now - t < config.rateLimit.windowMs);
+  arr.push(now);
+  hits.set(sender, arr);
+  return arr.length > config.rateLimit.max;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of hits) if (!v.some((t) => now - t < config.rateLimit.windowMs)) hits.delete(k);
+}, 60_000).unref();
+
+// ---------- Penanganan pesan ----------
+async function onMessage(sock, msg) {
+  if (!msg.message) return;
+  const jid = msg.key.remoteJid || '';
+  if (!/@(s\.whatsapp\.net|lid|g\.us)$/.test(jid)) return; // abaikan status/broadcast/channel
+
+  // Abaikan pesan lama yang menumpuk saat bot offline
+  const ts = toNum(msg.messageTimestamp);
+  if (ts && ts * 1000 < startedAt - 30_000) return;
+
+  const text = extractText(msg).trim();
+  const isGroup = jid.endsWith('@g.us');
+
+  // --- ANTILINK GRUP ---
+  if (isGroup && !msg.key.fromMe && text && LINK_REGEX.test(text)) {
+    const gs = db.getGroupSettings(jid);
+    if (gs.antilink) {
+      try {
+        const meta = await sock.groupMetadata(jid);
+        const senderNum = getSenderNumber(msg, sock);
+        const isSenderAdmin = isParticipantAdmin(meta.participants, msg.key.participant, senderNum);
+        const isBotOwner = senderNum && config.owners.includes(senderNum);
+        const isBotAdmin =
+          isParticipantAdmin(meta.participants, sock.user && sock.user.id, jidToNumber(sock.user && sock.user.id)) ||
+          isParticipantAdmin(meta.participants, sock.user && sock.user.lid, '');
+        if (!isSenderAdmin && !isBotOwner && isBotAdmin) {
+          await sock.sendMessage(jid, { delete: msg.key });
+          const targetMention = msg.key.participant || msg.key.remoteJid;
+          await sock.sendMessage(jid, {
+            text: `🛡️ @${targetMention.split('@')[0].split(':')[0]}, tautan tidak diperbolehkan di grup ini!`,
+            mentions: [targetMention],
+          });
+          return;
+        }
+      } catch (e) {
+        log.warn('Antilink check gagal:', e && e.message);
+      }
+    }
+  }
+
+  if (!text.startsWith(config.prefix)) return;
+
+  const [rawName, ...args] = text.slice(config.prefix.length).trim().split(/\s+/);
+  const name = (rawName || '').toLowerCase();
+  if (!name) return;
+
+  // --- GERBANG KEAMANAN ---
+  const sender = getSenderNumber(msg, sock);
+  if (!sender) { log.warn('Pengirim tidak dapat diverifikasi -> ditolak'); return; }
+
+  const isOwner = config.owners.includes(sender);
+  const isWhitelisted = isOwner || db.hasAccess(sender);
+  const reply = (t) => sock.sendMessage(jid, { text: t }, { quoted: msg });
+
+  if (!isOwner && rateLimited(sender)) { log.warn(`Rate limit: ${sender}`); return; }
+
+  if (!Object.prototype.hasOwnProperty.call(commands, name)) {
+    return reply(`❓ Perintah tidak dikenal. Ketik ${config.prefix}menu`);
+  }
+  const cmd = commands[name];
+  if (cmd.owner && !isOwner) {
+    log.warn(`Non-owner coba perintah owner: ${sender} -> ${name}`);
+    return reply('⛔ Perintah ini khusus owner.');
+  }
+  if (!isWhitelisted && cmd.category !== 'hiburan' && name !== 'menu') {
+    log.info(`TERBATAS ${sender} -> ${config.prefix}${name}`);
+    return reply(`⛔ Akses publik hanya untuk menu hiburan. Ketik ${config.prefix}menu`);
+  }
+  if (cmd.group && !isGroup) {
+    return reply('⛔ Perintah ini hanya bisa digunakan di dalam grup.');
+  }
+
+  let groupMeta = null;
+  if (cmd.group) {
+    try {
+      groupMeta = await sock.groupMetadata(jid);
+    } catch (e) {
+      log.error('Gagal mengambil metadata grup:', e && e.message);
+      return reply('❌ Gagal mengambil data grup.');
+    }
+    if (cmd.admin && !isOwner) {
+      const senderAdmin = isParticipantAdmin(groupMeta.participants, msg.key.participant, sender);
+      if (!senderAdmin) return reply('⛔ Perintah ini hanya untuk admin grup.');
+    }
+    if (cmd.botAdmin) {
+      const botAdmin =
+        isParticipantAdmin(groupMeta.participants, sock.user && sock.user.id, jidToNumber(sock.user && sock.user.id)) ||
+        isParticipantAdmin(groupMeta.participants, sock.user && sock.user.lid, '');
+      if (!botAdmin) return reply('⛔ Bot harus menjadi admin grup untuk menjalankan perintah ini.');
+    }
+  }
+
+  log.info(`OK       ${sender}${isOwner ? ' (owner)' : isWhitelisted ? '' : ' (publik)'} -> ${config.prefix}${name}`);
+  await cmd.run({ sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply });
+}
+
+// ---------- Koneksi WhatsApp ----------
+async function start() {
+  const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
+
+  let version;
+  try { ({ version } = await fetchLatestBaileysVersion()); }
+  catch { log.warn('Gagal mengambil versi WhatsApp terbaru, memakai versi bawaan library.'); }
+
+  const sock = makeWASocket({
+    ...(version ? { version } : {}),
+    auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, baileysLogger) },
+    logger: baileysLogger,
+    browser: Browsers.ubuntu('Chrome'),
+    syncFullHistory: false,
+    markOnlineOnConnect: false,
+    generateHighQualityLinkPreview: false,
+  });
+
+  let pairingRequested = false;
+  sock.ev.on('creds.update', saveCreds);
+
+  sock.ev.on('connection.update', async (u) => {
+    const { connection, lastDisconnect, qr } = u;
+
+    if (qr) {
+      runtime.qr = qr;
+      if (config.pairingNumber && !sock.authState.creds.registered) {
+        if (!pairingRequested) {
+          pairingRequested = true;
+          try {
+            const code = await sock.requestPairingCode(config.pairingNumber);
+            runtime.pairingCode = code;
+            log.info(`KODE PAIRING: ${code}  (WhatsApp > Perangkat tertaut > Tautkan dengan nomor telepon)`);
+          } catch (e) { log.error('Gagal meminta pairing code:', e.message); pairingRequested = false; }
+        }
+      } else {
+        log.info('Scan QR berikut: WhatsApp > Perangkat tertaut > Tautkan perangkat');
+        qrcode.generate(qr, { small: true });
+      }
+    }
+
+    if (connection) { runtime.connection = connection; runtime.since = Date.now(); }
+
+    if (connection === 'open') {
+      runtime.attempts = 0;
+      runtime.qr = null;
+      runtime.pairingCode = null;
+      runtime.user = (sock.user && sock.user.id) || null;
+      log.info(`✅ Terhubung sebagai ${sock.user && sock.user.id}`);
+    }
+
+    if (connection === 'close') {
+      runtime.user = null;
+      runtime.qr = null;
+      runtime.pairingCode = null;
+      const code = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output
+        ? lastDisconnect.error.output.statusCode : undefined;
+      log.warn(`Koneksi terputus (kode ${code})`);
+
+      if (code === DisconnectReason.loggedOut) {
+        log.error('Sesi di-logout dari HP. Hapus folder data/session lalu login ulang.');
+        process.exit(2);
+      }
+      if (code === DisconnectReason.connectionReplaced) {
+        log.error('Sesi dipakai instance lain (connectionReplaced). Pastikan hanya satu bot berjalan.');
+        process.exit(2);
+      }
+      const delay = code === DisconnectReason.restartRequired
+        ? 500
+        : Math.min(30_000, 2_000 * 2 ** Math.min(runtime.attempts++, 4));
+      log.info(`Menyambung ulang dalam ${Math.round(delay / 1000)} detik...`);
+      setTimeout(() => start().catch((e) => { log.error('Gagal start ulang:', e); process.exit(1); }), delay);
+    }
+  });
+
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (type !== 'notify') return;
+    for (const msg of messages) {
+      try { await onMessage(sock, msg); }
+      catch (e) { log.error('Error menangani pesan:', e && e.message); }
+    }
+  });
+
+  sock.ev.on('group-participants.update', async (update) => {
+    try {
+      log.info('Event grup:', update.action, update.id, JSON.stringify(update.participants));
+      if (update.action !== 'add' || !update.id || !Array.isArray(update.participants)) return;
+      const gs = db.getGroupSettings(update.id);
+      if (!gs.welcome) return;
+      const mentions = update.participants
+        .map((p) => (typeof p === 'string' ? p : p && p.id))
+        .filter(Boolean);
+      if (!mentions.length) return;
+      let subject = 'ini';
+      try {
+        const meta = await sock.groupMetadata(update.id);
+        if (meta && meta.subject) subject = meta.subject;
+      } catch {}
+      const tags = mentions.map((m) => `@${m.split('@')[0].split(':')[0]}`).join(', ');
+      await sock.sendMessage(update.id, {
+        text:
+          `👋 Selamat datang ${tags} di grup *${subject}*!\n\n` +
+          `🙋‍♂️/🙋‍♀️ *FORMAT PERKENALAN MEMBER*\n` +
+          `━━━━━━━━━━━━━━━━━━━\n` +
+          `•  Nama / Panggilan :\n` +
+          `•  Asal :\n` +
+          `•  Umur (opsional) :\n` +
+          `•  Jenis kelamin :\n` +
+          `•  Game favorit :\n` +
+          `━━━━━━━━━━━━━━━━━━━\n` +
+          `💬 NOTE\n` +
+          `━━━━━━━━━━━━━━━━━━━\n` +
+          `wajib isi ya kimay dikit doang ini.\n` +
+          `━━━━━━━━━━━━━━━━━━━`,
+        mentions,
+      });
+    } catch (e) {
+      log.warn('Welcome message gagal:', e && e.message);
+    }
+  });
+}
+
+// ---------- Watchdog & proteksi crash ----------
+setInterval(() => {
+  // Jika tidak terhubung > 5 menit, keluar agar PM2 / start.bat me-restart proses
+  if (runtime.connection !== 'open' && Date.now() - runtime.since > 5 * 60_000) {
+    log.error('Tidak terhubung > 5 menit. Restart proses...');
+    process.exit(1);
+  }
+}, 60_000).unref();
+
+let httpServer = null;
+process.on('unhandledRejection', (e) => log.error('unhandledRejection:', e));
+process.on('uncaughtException', (e) => { log.error('uncaughtException:', e); process.exit(1); });
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    log.info(`${sig} diterima, berhenti.`);
+    try {
+      if (httpServer) {
+        httpServer.close();
+        if (typeof httpServer.closeAllConnections === 'function') httpServer.closeAllConnections();
+      }
+    } catch {}
+    try { db.raw.close(); } catch {}
+    process.exit(0);
+  });
+}
+
+log.info(`Memulai ${config.botName} | owner: ${config.owners.join(', ')} | akses terdaftar: ${db.countAccess()}`);
+httpServer = startAdminApi({ config, db, runtime });
+start().catch((e) => { log.error('Gagal memulai bot:', e); process.exit(1); });

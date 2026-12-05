@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: wa-whitelist-bot
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: wa-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATA_DIR
+        value: /data
+      - key: OWNER_NUMBERS
+        sync: false
+      - key: PAIRING_NUMBER
+        sync: false
+      - key: ADMIN_API_ENABLED
+        value: "true"
+      - key: ADMIN_API_TOKEN
+        generateValue: true

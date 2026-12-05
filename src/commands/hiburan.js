@@ -1,0 +1,439 @@
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+const sharp = require('sharp');
+const ffmpegPath = require('ffmpeg-static');
+const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+const config = require('../config');
+const { log } = require('../utils');
+
+const execFileAsync = promisify(execFile);
+
+function unwrapMessage(m) {
+  if (!m) return null;
+  return (m.ephemeralMessage && m.ephemeralMessage.message) ||
+    (m.viewOnceMessage && m.viewOnceMessage.message) ||
+    (m.viewOnceMessageV2 && m.viewOnceMessageV2.message) ||
+    (m.documentWithCaptionMessage && m.documentWithCaptionMessage.message) ||
+    m;
+}
+
+function getMediaTarget(msg) {
+  const m = unwrapMessage(msg.message);
+  if (!m) return null;
+  if (m.imageMessage) return { type: 'image', target: msg };
+  if (m.videoMessage) return { type: 'video', target: msg };
+  const quoted = m.extendedTextMessage &&
+    m.extendedTextMessage.contextInfo &&
+    m.extendedTextMessage.contextInfo.quotedMessage;
+  if (!quoted) return null;
+  const qm = unwrapMessage(quoted);
+  if (qm.imageMessage) return { type: 'image', target: { key: msg.key, message: qm } };
+  if (qm.videoMessage) return { type: 'video', target: { key: msg.key, message: qm } };
+  if (qm.stickerMessage) return { type: 'image', target: { key: msg.key, message: qm } };
+  return null;
+}
+
+async function videoToWebp(buffer) {
+  const id = crypto.randomBytes(6).toString('hex');
+  const inPath = path.join(os.tmpdir(), `wa-in-${id}.mp4`);
+  const outPath = path.join(os.tmpdir(), `wa-out-${id}.webp`);
+  fs.writeFileSync(inPath, buffer);
+  try {
+    await execFileAsync(ffmpegPath, [
+      '-y', '-i', inPath,
+      '-t', '7',
+      '-vf', 'fps=15,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000',
+      '-vcodec', 'libwebp', '-lossless', '0', '-compression_level', '6',
+      '-qscale', '50', '-loop', '0', '-preset', 'default', '-an', '-vsync', '0',
+      outPath,
+    ], { timeout: 30_000 });
+    return fs.readFileSync(outPath);
+  } finally {
+    try { fs.unlinkSync(inPath); } catch { }
+    try { fs.unlinkSync(outPath); } catch { }
+  }
+}
+
+function escapeXml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function wrapText(text, maxCharsPerLine) {
+  const words = text.split(/\s+/);
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    if (!line) line = w;
+    else if (line.length + 1 + w.length <= maxCharsPerLine) line += ' ' + w;
+    else { lines.push(line); line = w; }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+async function renderBratSticker(text) {
+  const clean = text.trim().slice(0, 180);
+  const len = clean.length;
+  const fontSize = len <= 12 ? 78 : len <= 30 ? 58 : len <= 70 ? 44 : 34;
+  const maxChars = Math.max(8, Math.floor(430 / (fontSize * 0.56)));
+  const lines = wrapText(clean, maxChars).slice(0, 9);
+  const lineHeight = Math.round(fontSize * 1.18);
+  const startY = Math.max(70, Math.round((512 - lines.length * lineHeight) / 2 + fontSize * 0.85));
+
+  const tspans = lines
+    .map((ln, idx) => `<tspan x="40" y="${startY + idx * lineHeight}">${escapeXml(ln)}</tspan>`)
+    .join('');
+
+  const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">
+    <rect width="512" height="512" fill="#ffffff"/>
+    <text font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="${fontSize}" fill="#000000">${tspans}</text>
+  </svg>`;
+
+  return sharp(Buffer.from(svg)).webp({ quality: 90 }).toBuffer();
+}
+
+function buildTextLayer(lines, startY, lineHeight, fontSize) {
+  return lines
+    .map((ln, i) => `<tspan x="256" y="${startY + i * lineHeight}">${escapeXml(ln)}</tspan>`)
+    .join('');
+}
+
+async function overlayTextOnImage(buffer, rawText) {
+  const parts = rawText.split('|').map((s) => s.trim());
+  const topText = parts.length > 1 ? parts[0].slice(0, 80) : '';
+  const bottomText = (parts.length > 1 ? parts.slice(1).join(' ') : parts[0]).slice(0, 80);
+
+  const fontSize = 44;
+  const lineHeight = 50;
+  const maxChars = 18;
+
+  let svgContent = '';
+  if (topText) {
+    const topLines = wrapText(topText.toUpperCase(), maxChars).slice(0, 3);
+    svgContent += `<text text-anchor="middle" font-family="Arial, Impact, sans-serif" font-weight="900" font-size="${fontSize}" fill="#ffffff" stroke="#000000" stroke-width="8" paint-order="stroke">${buildTextLayer(topLines, 58, lineHeight, fontSize)}</text>`;
+  }
+  if (bottomText) {
+    const botLines = wrapText(bottomText.toUpperCase(), maxChars).slice(0, 3);
+    const startY = 486 - (botLines.length - 1) * lineHeight;
+    svgContent += `<text text-anchor="middle" font-family="Arial, Impact, sans-serif" font-weight="900" font-size="${fontSize}" fill="#ffffff" stroke="#000000" stroke-width="8" paint-order="stroke">${buildTextLayer(botLines, startY, lineHeight, fontSize)}</text>`;
+  }
+
+  const svgOverlay = Buffer.from(`<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">${svgContent}</svg>`);
+  return sharp(buffer)
+    .resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .composite([{ input: svgOverlay, top: 0, left: 0 }])
+    .webp({ quality: 85 })
+    .toBuffer();
+}
+
+const http = require('http');
+const https = require('https');
+
+function requestBuffer(url, options = {}, timeoutMs = 15_000, maxBytes = 15 * 1024 * 1024, depth = 0) {
+  return new Promise((resolve, reject) => {
+    if (depth > 5) return reject(new Error('Too many redirects'));
+    const lib = url.startsWith('https') ? https : http;
+    const req = lib.request(url, {
+      method: options.method || 'GET',
+      family: 4,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        ...(options.headers || {}),
+      },
+      timeout: timeoutMs,
+    }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        return resolve(requestBuffer(new URL(res.headers.location, url).href, options, timeoutMs, maxBytes, depth + 1));
+      }
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        res.resume();
+        return reject(new Error(`HTTP ${res.statusCode}`));
+      }
+      let total = 0;
+      const chunks = [];
+      res.on('data', (c) => {
+        total += c.length;
+        if (total > maxBytes) {
+          req.destroy(new Error('Ukuran file terlalu besar'));
+          return;
+        }
+        chunks.push(c);
+      });
+      res.on('end', () => resolve(Buffer.concat(chunks)));
+    });
+    req.on('timeout', () => req.destroy(new Error('Request timeout')));
+    req.on('error', reject);
+    if (options.body) req.write(options.body);
+    req.end();
+  });
+}
+
+async function fetchJson(url, options = {}, timeoutMs = 12_000) {
+  const buf = await requestBuffer(url, options, timeoutMs);
+  return JSON.parse(buf.toString('utf8'));
+}
+
+function fetchBuffer(url, timeoutMs = 15_000, maxBytes = 15 * 1024 * 1024) {
+  return requestBuffer(url, {}, timeoutMs, maxBytes);
+}
+
+async function askAi(prompt) {
+  const { provider, apiKey, model, baseUrl } = config.ai;
+  if (!apiKey) {
+    throw new Error('AI_API_KEY belum diisi di file .env.');
+  }
+  if (provider === 'openai') {
+    const url = (baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '') + '/chat/completions';
+    const data = await fetchJson(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model: model || 'gpt-4o-mini',
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: 800,
+      }),
+    }, 25_000);
+    const out = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    if (!out) throw new Error('Respons AI kosong.');
+    return out.trim();
+  }
+
+  // Default: Google Gemini API
+  const geminiModel = model || 'gemini-2.5-flash';
+  const base = (baseUrl || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
+  const url = `${base}/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const data = await fetchJson(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+    }),
+  }, 25_000);
+  const parts = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
+  const text = Array.isArray(parts) ? parts.map((p) => p.text || '').join('') : '';
+  if (!text.trim()) throw new Error('Respons AI kosong.');
+  return text.trim();
+}
+
+module.exports = {
+  s: {
+    category: 'hiburan',
+    owner: false,
+    desc: (p) => `Buat stiker dari gambar/video/stiker → ${p}s [teks]`,
+    async run({ sock, msg, jid, args, reply }) {
+      const media = getMediaTarget(msg);
+      if (!media) {
+        return reply(`Kirim atau reply gambar/video/stiker dengan caption ${config.prefix}s [teks opsional]`);
+      }
+      try {
+        const buffer = await downloadMediaMessage(media.target, 'buffer', {}, { logger: log, reuploadRequest: sock.updateMediaMessage });
+        if (!buffer || !buffer.length) return reply('❌ Gagal mengunduh media.');
+        if (buffer.length > 10 * 1024 * 1024) return reply('❌ Ukuran media terlalu besar (maksimal 10 MB).');
+        const overlayText = args.join(' ').trim();
+        let webp;
+        if (media.type === 'image') {
+          if (overlayText) {
+            webp = await overlayTextOnImage(buffer, overlayText);
+          } else {
+            webp = await sharp(buffer)
+              .resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+              .webp({ quality: 85 })
+              .toBuffer();
+          }
+        } else {
+          if (!ffmpegPath) return reply('❌ Binary ffmpeg tidak tersedia.');
+          webp = await videoToWebp(buffer);
+        }
+        await sock.sendMessage(jid, { sticker: webp }, { quoted: msg });
+      } catch (e) {
+        log.error('Sticker error:', e && e.message);
+        return reply('❌ Gagal membuat stiker. Pastikan gambar/video valid (video maks 7 detik).');
+      }
+    },
+  },
+
+  brat: {
+    category: 'hiburan',
+    owner: false,
+    desc: (p) => `Buat stiker Brat → ${p}brat teks`,
+    async run({ sock, msg, jid, args, reply }) {
+      const text = args.join(' ').trim();
+      if (!text) return reply(`Format: ${config.prefix}brat <teks>`);
+      try {
+        const webp = await renderBratSticker(text);
+        await sock.sendMessage(jid, { sticker: webp }, { quoted: msg });
+      } catch (e) {
+        log.error('Brat error:', e && e.message);
+        return reply('❌ Gagal membuat stiker Brat.');
+      }
+    },
+  },
+
+  quote: {
+    category: 'hiburan',
+    owner: false,
+    desc: 'Kata-kata bijak random',
+    async run({ reply }) {
+      try {
+        const data = await fetchJson('https://dummyjson.com/quotes/random');
+        return reply(`💬 _"${data.quote}"_\n\n— *${data.author}*`);
+      } catch (e) {
+        log.error('Quote error:', e && e.message);
+        return reply('❌ Gagal mengambil quote dari server. Coba lagi sebentar.');
+      }
+    },
+  },
+
+  fact: {
+    category: 'hiburan',
+    owner: false,
+    desc: 'Fakta unik random',
+    async run({ reply }) {
+      try {
+        const data = await fetchJson('https://uselessfacts.jsph.pl/api/v2/facts/random?language=en');
+        return reply(`🧠 *Fakta Unik*\n\n${data.text}`);
+      } catch (e) {
+        log.error('Fact error:', e && e.message);
+        return reply('❌ Gagal mengambil fakta dari server. Coba lagi sebentar.');
+      }
+    },
+  },
+
+  jokes: {
+    category: 'hiburan',
+    owner: false,
+    desc: 'Lelucon random',
+    async run({ reply }) {
+      try {
+        try {
+          const idJoke = await fetchJson('https://candaan-api.vercel.app/api/text/random', {}, 8000);
+          if (idJoke && idJoke.data) return reply(`😂 *Jokes*\n\n${idJoke.data}`);
+        } catch { }
+        const data = await fetchJson('https://v2.jokeapi.dev/joke/Any?safe-mode');
+        const txt = data.type === 'twopart' ? `${data.setup}\n\n${data.delivery}` : data.joke;
+        return reply(`😂 *Jokes*\n\n${txt}`);
+      } catch (e) {
+        log.error('Jokes error:', e && e.message);
+        return reply('❌ Gagal mengambil lelucon dari server. Coba lagi sebentar.');
+      }
+    },
+  },
+
+  ai: {
+    category: 'hiburan',
+    owner: false,
+    desc: (p) => `Tanya AI → ${p}ai pertanyaan`,
+    async run({ args, reply }) {
+      const prompt = args.join(' ').trim();
+      if (!prompt) return reply(`Format: ${config.prefix}ai <pertanyaan>`);
+      try {
+        const answer = await askAi(prompt);
+        return reply(answer.slice(0, 3500));
+      } catch (e) {
+        log.error('AI error:', e && e.message);
+        return reply(`❌ ${e.message || 'Gagal menghubungi layanan AI.'}`);
+      }
+    },
+  },
+
+  play: {
+    category: 'hiburan',
+    owner: false,
+    desc: (p) => `Cari lagu → ${p}lagu judul lagu`,
+    async run({ sock, msg, jid, args, reply }) {
+      const query = args.join(' ').trim();
+      if (!query) return reply(`Format: ${config.prefix}lagu <judul lagu / artis>`);
+      try {
+        const data = await fetchJson(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&limit=5`
+        );
+        const results = (data && data.results) || [];
+        const song = results.find((r) => r.previewUrl) || results[0];
+        if (!song) return reply(`❌ Lagu "${query}" tidak ditemukan.`);
+
+        const year = song.releaseDate ? String(song.releaseDate).slice(0, 4) : '-';
+        const info =
+          `🎵 *${song.trackName || '-'}*\n` +
+          `Artis : ${song.artistName || '-'}\n` +
+          `Album : ${song.collectionName || '-'}\n` +
+          `Rilis : ${year}\n` +
+          `Link  : ${song.trackViewUrl || '-'}`;
+
+        await reply(info);
+        if (song.previewUrl) {
+          const audioBuf = await fetchBuffer(song.previewUrl, 20_000);
+          await sock.sendMessage(jid, {
+            audio: audioBuf,
+            mimetype: 'audio/mp4',
+            fileName: `${(song.trackName || 'lagu').replace(/[^\w\s-]/g, '')}.m4a`,
+          }, { quoted: msg });
+        }
+      } catch (e) {
+        log.error('Lagu error:', e && e.message);
+        return reply('❌ Gagal mencari lagu. Coba lagi sebentar.');
+      }
+    },
+  },
+
+  pin: {
+    category: 'hiburan',
+    owner: false,
+    desc: (p) => `Cari gambar Pinterest → ${p}pin kata kunci`,
+    async run({ sock, msg, jid, args, reply }) {
+      const query = args.join(' ').trim();
+      if (!query) return reply(`Format: ${config.prefix}pin <kata kunci>`);
+      try {
+        const searchUrl = `https://www.bing.com/images/async?q=${encodeURIComponent(query + ' pinterest')}&first=1&count=35`;
+        const html = (await requestBuffer(searchUrl, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+            'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+          },
+        }, 12_000)).toString('utf8');
+
+        const items = [...html.matchAll(/purl&quot;:&quot;([^&]+?)&quot;.*?murl&quot;:&quot;(https?:\/\/[^&]+?)&quot;/g)]
+          .map((m) => ({ purl: m[1], murl: m[2] }));
+
+        const pinOnly = items
+          .filter((x) => x.murl.includes('pinimg.com') && !x.murl.includes('/videos/thumbnails/'))
+          .map((x) => x.murl);
+        const pinPage = items
+          .filter((x) => x.purl.includes('pinterest.') && !x.murl.includes('/videos/thumbnails/'))
+          .map((x) => x.murl);
+        const pool = [...new Set(pinOnly.length ? pinOnly : pinPage)];
+        if (!pool.length) return reply(`❌ Gambar Pinterest untuk "${query}" tidak ditemukan.`);
+
+        const top = pool.slice(0, 6);
+        const startIdx = Math.floor(Math.random() * top.length);
+        let imgBuf = null;
+        for (let i = 0; i < Math.min(3, top.length); i++) {
+          const url = top[(startIdx + i) % top.length];
+          try {
+            imgBuf = await fetchBuffer(url, 15_000);
+            if (imgBuf && imgBuf.length > 1000) break;
+          } catch { }
+        }
+        if (!imgBuf) return reply('❌ Gagal mengunduh gambar Pinterest.');
+
+        await sock.sendMessage(jid, {
+          image: imgBuf,
+          caption: `📌 *Pinterest:* ${query}`,
+        }, { quoted: msg });
+      } catch (e) {
+        log.error('Pin error:', e && e.message);
+        return reply('❌ Gagal mencari gambar Pinterest. Coba lagi sebentar.');
+      }
+    },
+  },
+};

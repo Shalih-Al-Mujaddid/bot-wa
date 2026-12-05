@@ -1,0 +1,87 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const Database = require('better-sqlite3');
+const config = require('./config');
+
+fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
+const db = new Database(path.join(config.dataDir, 'bot.db'));
+db.pragma('journal_mode = WAL'); // aman dibaca CLI/API saat bot berjalan
+db.pragma('synchronous = NORMAL');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS access (
+  number   TEXT PRIMARY KEY,
+  label    TEXT NOT NULL DEFAULT '',
+  added_by TEXT NOT NULL,
+  added_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS audit (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts     TEXT NOT NULL DEFAULT (datetime('now')),
+  actor  TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS group_settings (
+  jid        TEXT PRIMARY KEY,
+  antilink   INTEGER NOT NULL DEFAULT 0,
+  welcome    INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);`);
+
+const q = {
+  has:    db.prepare('SELECT 1 FROM access WHERE number = ?'),
+  add:    db.prepare('INSERT OR IGNORE INTO access (number, label, added_by) VALUES (?, ?, ?)'),
+  del:    db.prepare('DELETE FROM access WHERE number = ?'),
+  list:   db.prepare('SELECT number, label, added_by, added_at FROM access ORDER BY added_at, number LIMIT ? OFFSET ?'),
+  count:  db.prepare('SELECT COUNT(*) AS c FROM access'),
+  audit:  db.prepare('INSERT INTO audit (actor, action, target) VALUES (?, ?, ?)'),
+  recent: db.prepare('SELECT ts, actor, action, target FROM audit ORDER BY id DESC LIMIT ?'),
+  getSet: db.prepare('SELECT value FROM settings WHERE key = ?'),
+  setSet: db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
+  getGrp: db.prepare('SELECT antilink, welcome FROM group_settings WHERE jid = ?'),
+  setGrp: db.prepare(`INSERT INTO group_settings (jid, antilink, welcome, updated_at)
+    VALUES (?, ?, ?, datetime('now'))
+    ON CONFLICT(jid) DO UPDATE SET antilink = excluded.antilink, welcome = excluded.welcome, updated_at = datetime('now')`),
+};
+
+module.exports = {
+  raw: db,
+  hasAccess: (n) => !!q.has.get(String(n)),
+  addAccess: (n, label, by) => {
+    const r = q.add.run(String(n), label || '', String(by));
+    if (r.changes > 0) q.audit.run(String(by), 'ADD', String(n));
+    return r.changes > 0;
+  },
+  delAccess: (n, by) => {
+    const r = q.del.run(String(n));
+    if (r.changes > 0) q.audit.run(String(by), 'DEL', String(n));
+    return r.changes > 0;
+  },
+  listAccess: (limit = 30, offset = 0) => q.list.all(limit, offset),
+  countAccess: () => q.count.get().c,
+  recentAudit: (n = 15) => q.recent.all(n),
+  getSetting: (k, def = null) => {
+    const row = q.getSet.get(String(k));
+    return row ? row.value : def;
+  },
+  setSetting: (k, v) => { q.setSet.run(String(k), String(v)); },
+  getGroupSettings: (jid) => {
+    const row = q.getGrp.get(String(jid));
+    return row ? { antilink: !!row.antilink, welcome: !!row.welcome } : { antilink: false, welcome: false };
+  },
+  setGroupSetting: (jid, field, enabled) => {
+    const cur = q.getGrp.get(String(jid)) || { antilink: 0, welcome: 0 };
+    const next = {
+      antilink: field === 'antilink' ? (enabled ? 1 : 0) : cur.antilink,
+      welcome: field === 'welcome' ? (enabled ? 1 : 0) : cur.welcome,
+    };
+    q.setGrp.run(String(jid), next.antilink, next.welcome);
+    return { antilink: !!next.antilink, welcome: !!next.welcome };
+  },
+};

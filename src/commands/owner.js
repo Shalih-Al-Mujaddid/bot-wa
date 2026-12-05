@@ -1,0 +1,175 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const config = require('../config');
+const db = require('../db');
+const { normalizeNumber, sanitizeLabel, formatTime, jidToNumber, sleep } = require('../utils');
+
+const PAGE_SIZE = 30;
+
+module.exports = {
+  addakses: {
+    category: 'owner',
+    owner: true,
+    desc: (p) => `Tambah akses → ${p}addakses 628xxx [label]`,
+    async run({ args, sock, sender, reply }) {
+      if (!args[0]) return reply(`Format: ${config.prefix}addakses 628xxxxxxxxxx [label]`);
+      const number = normalizeNumber(args[0]);
+      if (!number) {
+        return reply('❌ Nomor tidak valid.\nGunakan angka saja, format internasional (contoh: 6281234567890) atau 0812xxxx.');
+      }
+      if (config.owners.includes(number)) return reply('ℹ️ Nomor tersebut adalah owner (sudah punya akses penuh).');
+
+      let warn = '';
+      try {
+        const res = await sock.onWhatsApp(number + '@s.whatsapp.net');
+        const r = res && res[0];
+        if (!r || !r.exists) return reply(`❌ Nomor ${number} tidak terdaftar di WhatsApp.`);
+      } catch {
+        warn = '\n⚠️ Verifikasi nomor ke WhatsApp gagal (jaringan), hanya format yang divalidasi.';
+      }
+
+      const label = sanitizeLabel(args.slice(1).join(' '));
+      const added = db.addAccess(number, label, sender);
+      return reply(added
+        ? `✅ Akses ditambahkan: ${number}${label ? ` (${label})` : ''}${warn}`
+        : `ℹ️ Nomor ${number} sudah terdaftar.`);
+    },
+  },
+
+  delakses: {
+    category: 'owner',
+    owner: true,
+    desc: (p) => `Hapus akses → ${p}delakses 628xxx`,
+    async run({ args, sender, reply }) {
+      if (!args[0]) return reply(`Format: ${config.prefix}delakses 628xxxxxxxxxx`);
+      const number = normalizeNumber(args[0]);
+      if (!number) return reply('❌ Nomor tidak valid.');
+      if (config.owners.includes(number)) {
+        return reply('⛔ Owner tidak bisa dihapus (diatur lewat OWNER_NUMBERS di .env).');
+      }
+      return reply(db.delAccess(number, sender)
+        ? `🗑️ Akses dihapus: ${number}`
+        : `ℹ️ Nomor ${number} tidak ada di daftar.`);
+    },
+  },
+
+  listakses: {
+    category: 'owner',
+    owner: true,
+    desc: (p) => `Daftar nomor → ${p}listakses [halaman]`,
+    async run({ args, reply }) {
+      const total = db.countAccess();
+      const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+      const page = Math.min(Math.max(parseInt(args[0], 10) || 1, 1), pages);
+      const rows = db.listAccess(PAGE_SIZE, (page - 1) * PAGE_SIZE);
+      if (!total) return reply('📭 Belum ada nomor terdaftar (selain owner).');
+      let t = `📋 *Daftar Akses* (${total} nomor) — hal ${page}/${pages}\n\n`;
+      t += rows.map((r, i) =>
+        `${(page - 1) * PAGE_SIZE + i + 1}. ${r.number}${r.label ? ` (${r.label})` : ''}\n    ${formatTime(r.added_at, config.timezone)}`
+      ).join('\n');
+      if (page < pages) t += `\n\nLanjut: ${config.prefix}listakses ${page + 1}`;
+      return reply(t);
+    },
+  },
+
+  logakses: {
+    category: 'owner',
+    owner: true,
+    desc: 'Riwayat perubahan akses (15 terakhir)',
+    async run({ reply }) {
+      const rows = db.recentAudit(15);
+      if (!rows.length) return reply('📭 Belum ada riwayat.');
+      return reply('🧾 *Riwayat Akses*\n\n' + rows.map((r) =>
+        `${formatTime(r.ts, config.timezone)}\n${r.action} ${r.target} oleh ${r.actor}`).join('\n\n'));
+    },
+  },
+
+  block: {
+    category: 'owner',
+    owner: true,
+    desc: (p) => `Blokir pengguna → ${p}block 628xxx`,
+    async run({ sock, args, reply }) {
+      const number = normalizeNumber(args[0]);
+      if (!number) return reply(`Format: ${config.prefix}block 628xxxxxxxxxx`);
+      const botNum = jidToNumber(sock.user && sock.user.id);
+      if (config.owners.includes(number) || number === botNum) {
+        return reply('⛔ Tidak dapat memblokir owner atau nomor bot.');
+      }
+      await sock.updateBlockStatus(`${number}@s.whatsapp.net`, 'block');
+      return reply(`🚫 Nomor ${number} berhasil diblokir.`);
+    },
+  },
+
+  unblock: {
+    category: 'owner',
+    owner: true,
+    desc: (p) => `Buka blokir → ${p}unblock 628xxx`,
+    async run({ sock, args, reply }) {
+      const number = normalizeNumber(args[0]);
+      if (!number) return reply(`Format: ${config.prefix}unblock 628xxxxxxxxxx`);
+      await sock.updateBlockStatus(`${number}@s.whatsapp.net`, 'unblock');
+      return reply(`✅ Blokir nomor ${number} berhasil dibuka.`);
+    },
+  },
+
+  backup: {
+    category: 'owner',
+    owner: true,
+    desc: 'Backup database & sesi',
+    async run({ reply }) {
+      const root = path.join(config.dataDir, 'backups');
+      const dir = path.join(root, new Date().toISOString().replace(/[:.]/g, '-'));
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      await db.raw.backup(path.join(dir, 'bot.db'));
+      const sess = path.join(config.dataDir, 'session');
+      if (fs.existsSync(sess)) fs.cpSync(sess, path.join(dir, 'session'), { recursive: true });
+      const all = fs.readdirSync(root).sort();
+      while (all.length > 7) fs.rmSync(path.join(root, all.shift()), { recursive: true, force: true });
+      return reply(`💾 Backup selesai!\nFolder: ${path.basename(dir)}\n(Menyimpan maksimal 7 backup terakhir)`);
+    },
+  },
+
+  setprefix: {
+    category: 'owner',
+    owner: true,
+    desc: (p) => `Ubah prefix → ${p}setprefix !`,
+    async run({ args, reply }) {
+      const next = (args[0] || '').trim();
+      if (!next || next.length > 3 || /\s/.test(next)) {
+        return reply(`Format: ${config.prefix}setprefix <prefix>\nPanjang 1–3 karakter tanpa spasi.`);
+      }
+      db.setSetting('prefix', next);
+      config.prefix = next;
+      return reply(`✅ Prefix berhasil diubah menjadi: *${next}*\nContoh: ${next}menu`);
+    },
+  },
+
+  broadcast: {
+    category: 'owner',
+    owner: true,
+    desc: (p) => `Kirim pesan ke semua whitelist → ${p}broadcast pesan`,
+    async run({ sock, args, reply }) {
+      const text = args.join(' ').trim();
+      if (!text) return reply(`Format: ${config.prefix}broadcast <pesan>`);
+      const rows = db.listAccess(100000, 0);
+      if (!rows.length) return reply('📭 Belum ada pengguna terdaftar di whitelist.');
+
+      await reply(`📣 Mengirim broadcast ke ${rows.length} pengguna whitelist...`);
+      let sent = 0;
+      let failed = 0;
+      for (const r of rows) {
+        try {
+          await sock.sendMessage(`${r.number}@s.whatsapp.net`, {
+            text: `📢 *Broadcast ${config.botName}*\n\n${text}`,
+          });
+          sent++;
+        } catch {
+          failed++;
+        }
+        await sleep(1200);
+      }
+      return reply(`✅ Broadcast selesai.\nTerkirim: ${sent}\nGagal: ${failed}`);
+    },
+  },
+};
