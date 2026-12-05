@@ -216,8 +216,13 @@ async function start() {
       log.warn(`Koneksi terputus (kode ${code})`);
 
       if (code === DisconnectReason.loggedOut) {
-        log.error('Sesi di-logout dari HP. Hapus folder data/session lalu login ulang.');
-        process.exit(2);
+        log.warn('Sesi di-logout / kedaluwarsa (401). Menghapus sesi lama agar bisa login ulang...');
+        try {
+          fs.rmSync(sessionDir, { recursive: true, force: true });
+          fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
+        } catch {}
+        setTimeout(() => start().catch((e) => { log.error('Gagal start ulang:', e); process.exit(1); }), 3_000);
+        return;
       }
       if (code === DisconnectReason.connectionReplaced) {
         log.error('Sesi dipakai instance lain (connectionReplaced). Pastikan hanya satu bot berjalan.');
