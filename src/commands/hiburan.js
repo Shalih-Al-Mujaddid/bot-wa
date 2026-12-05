@@ -350,39 +350,112 @@ module.exports = {
   play: {
     category: 'hiburan',
     owner: false,
-    desc: (p) => `Cari lagu → ${p}lagu judul lagu`,
-    async run({ sock, msg, jid, args, reply }) {
+    desc: (p) => `Cari dan kirim audio → ${p}play judul lagu`,
+
+    async run({ sock, msg, jid, sender, args, pendingPlay, reply }) {
       const query = args.join(' ').trim();
-      if (!query) return reply(`Format: ${config.prefix}lagu <judul lagu / artis>`);
+      if (!query) return reply(`Format: ${config.prefix}play <judul lagu / artis>`);
+
       try {
-        const data = await fetchJson(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&limit=5`
-        );
-        const results = (data && data.results) || [];
-        const song = results.find((r) => r.previewUrl) || results[0];
-        if (!song) return reply(`❌ Lagu "${query}" tidak ditemukan.`);
+        const url =
+          `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&limit=5&only_downloadable=true`;
+        const data = await fetchJson(url, {}, 20_000);
+        const tracks = ((data && data.data) || [])
+          .filter((track) => track && (track.is_downloadable === true || track.isDownloadable === true))
+          .slice(0, 5);
 
-        const year = song.releaseDate ? String(song.releaseDate).slice(0, 4) : '-';
-        const info =
-          `🎵 *${song.trackName || '-'}*\n` +
-          `Artis : ${song.artistName || '-'}\n` +
-          `Album : ${song.collectionName || '-'}\n` +
-          `Rilis : ${year}\n` +
-          `Link  : ${song.trackViewUrl || '-'}`;
-
-        await reply(info);
-        if (song.previewUrl) {
-          const audioBuf = await fetchBuffer(song.previewUrl, 20_000);
-          await sock.sendMessage(jid, {
-            audio: audioBuf,
-            mimetype: 'audio/mp4',
-            fileName: `${(song.trackName || 'lagu').replace(/[^\w\s-]/g, '')}.m4a`,
-          }, { quoted: msg });
+        if (!tracks.length) {
+          return reply(`❌ Lagu "${query}" tidak ditemukan atau tidak tersedia untuk diunduh di Audius.`);
         }
+
+        const key = `${jid}:${sender}`;
+        const lines = tracks.map((track, index) => {
+          const artist = track.user && (track.user.name || track.user.handle)
+            ? (track.user.name || track.user.handle)
+            : 'Artis tidak diketahui';
+          const seconds = Math.max(0, Math.floor(Number(track.duration) || 0));
+          const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+          return `${index + 1}. *${track.title || 'Tanpa judul'}*\n   Artis: ${artist}\n   Durasi: ${duration}`;
+        }).join('\n\n');
+
+        const sent = await reply(
+          `🎵 *HASIL PENCARIAN AUDIUS*\n\n${lines}\n\nBalas pesan ini dengan angka *1–${tracks.length}* untuk mengirim audio MP3.\n\n_Pilihan berlaku selama 5 menit._`
+        );
+
+        pendingPlay.set(key, {
+          tracks,
+          messageId: sent && sent.key && sent.key.id,
+          expiresAt: Date.now() + 5 * 60_000,
+        });
       } catch (e) {
-        log.error('Lagu error:', e && e.message);
-        return reply('❌ Gagal mencari lagu. Coba lagi sebentar.');
+        log.error('Audius search error:', e && e.message);
+        return reply('❌ Gagal mencari lagu di Audius. Coba lagi sebentar.');
       }
+    },
+
+    async handleSelection({ sock, msg, jid, sender, pendingPlay, reply }) {
+      const key = `${jid}:${sender}`;
+      const pending = pendingPlay.get(key);
+      if (!pending) return false;
+
+      if (Date.now() > pending.expiresAt) {
+        pendingPlay.delete(key);
+        return false;
+      }
+
+      const quotedId = msg.message &&
+        msg.message.extendedTextMessage &&
+        msg.message.extendedTextMessage.contextInfo &&
+        msg.message.extendedTextMessage.contextInfo.stanzaId;
+      const text = msg.message &&
+        msg.message.extendedTextMessage &&
+        msg.message.extendedTextMessage.text
+        ? msg.message.extendedTextMessage.text.trim()
+        : '';
+
+      if (!quotedId || quotedId !== pending.messageId || !/^[1-5]$/.test(text)) {
+        return false;
+      }
+
+      const number = Number(text);
+      if (number < 1 || number > pending.tracks.length) return false;
+
+      pendingPlay.delete(key);
+      const track = pending.tracks[number - 1];
+
+      if (!(track.is_downloadable === true || track.isDownloadable === true)) {
+        await reply('❌ Lagu ini tidak tersedia untuk diunduh.');
+        return true;
+      }
+
+      try {
+        await reply(`⏳ Sedang mengambil audio *${track.title || 'lagu'}*...`);
+
+        const audioUrl =
+          `https://api.audius.co/v1/tracks/${encodeURIComponent(track.id)}/download`;
+        const audio = await fetchBuffer(audioUrl, 60_000, 30 * 1024 * 1024);
+
+        if (!audio || audio.length < 1_000) {
+          throw new Error('File audio kosong atau tidak valid');
+        }
+
+        const fileName = String(track.title || 'audio')
+          .replace(/[^\\w\\s-]/g, '')
+          .trim()
+          .slice(0, 80) || 'audio';
+
+        await sock.sendMessage(jid, {
+          audio,
+          mimetype: 'audio/mpeg',
+          fileName: `${fileName}.mp3`,
+          ptt: false,
+        }, { quoted: msg });
+      } catch (e) {
+        log.error('Audius download error:', e && e.message);
+        await reply('❌ Gagal mengirim audio. Lagu mungkin tidak dapat diunduh saat ini.');
+      }
+
+      return true;
     },
   },
 
