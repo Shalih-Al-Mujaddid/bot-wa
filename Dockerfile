@@ -23,7 +23,6 @@ ENV NODE_ENV=production \
 
 RUN mkdir -p /data
 
-VOLUME ["/data"]
 EXPOSE 3030
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
