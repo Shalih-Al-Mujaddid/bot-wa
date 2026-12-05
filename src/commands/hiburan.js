@@ -440,7 +440,7 @@ module.exports = {
         }
 
         const fileName = String(track.title || 'audio')
-          .replace(/[^\\w\\s-]/g, '')
+          .replace(/[^\w\s-]/g, '')
           .trim()
           .slice(0, 80) || 'audio';
 
