@@ -48,6 +48,7 @@ const runtime = {
 
 // ---------- Rate limit (anti flood), owner dikecualikan ----------
 const hits = new Map();
+const pendingPlay = new Map();
 function rateLimited(sender) {
   const now = Date.now();
   const arr = (hits.get(sender) || []).filter((t) => now - t < config.rateLimit.windowMs);
@@ -72,6 +73,26 @@ async function onMessage(sock, msg) {
 
   const text = extractText(msg).trim();
   const isGroup = jid.endsWith('@g.us');
+  // --- PILIHAN AUDIO AUDIUS ---
+  if (/^[1-5]$/.test(text) && msg.message &&
+      msg.message.extendedTextMessage &&
+      msg.message.extendedTextMessage.contextInfo &&
+      msg.message.extendedTextMessage.contextInfo.stanzaId &&
+      commands.play && commands.play.handleSelection) {
+    const selectionSender = getSenderNumber(msg, sock);
+    if (selectionSender) {
+      const handled = await commands.play.handleSelection({
+        sock,
+        msg,
+        jid,
+        sender: selectionSender,
+        pendingPlay,
+        reply: (t) => sock.sendMessage(jid, { text: t }, { quoted: msg }),
+      });
+      if (handled) return;
+    }
+  }
+
 
   // --- ANTILINK GRUP ---
   if (isGroup && !msg.key.fromMe && text && LINK_REGEX.test(text)) {
@@ -153,7 +174,7 @@ async function onMessage(sock, msg) {
   }
 
   log.info(`OK       ${sender}${isOwner ? ' (owner)' : isWhitelisted ? '' : ' (publik)'} -> ${config.prefix}${name}`);
-  await cmd.run({ sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply });
+  await cmd.run({ sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply, pendingPlay });
 }
 
 // ---------- Koneksi WhatsApp ----------
