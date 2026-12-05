@@ -8,6 +8,7 @@ const {
   useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
   Browsers,
 } = require('@whiskeysockets/baileys');
@@ -182,8 +183,30 @@ async function start() {
   const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
 
   let version;
-  try { ({ version } = await fetchLatestBaileysVersion()); }
-  catch { log.warn('Gagal mengambil versi WhatsApp terbaru, memakai versi bawaan library.'); }
+  try {
+    const latestWeb = await fetchLatestWaWebVersion({});
+    if (latestWeb && latestWeb.isLatest && Array.isArray(latestWeb.version)) {
+      version = latestWeb.version;
+      log.info(`Versi WhatsApp Web terbaru digunakan: ${version.join('.')}`);
+    } else {
+      log.warn('Versi WhatsApp Web terbaru tidak tersedia; mencoba versi bawaan Baileys.');
+      const fallback = await fetchLatestBaileysVersion();
+      version = fallback && fallback.version;
+      if (version) log.info(`Versi fallback Baileys: ${version.join('.')}`);
+      if (latestWeb && latestWeb.error && latestWeb.error.message) {
+        log.warn('Detail pengambilan versi WhatsApp Web:', latestWeb.error.message);
+      }
+    }
+  } catch (e) {
+    log.warn('Gagal mengambil versi WhatsApp Web terbaru:', e && e.message);
+    try {
+      const fallback = await fetchLatestBaileysVersion();
+      version = fallback && fallback.version;
+      if (version) log.info(`Versi fallback Baileys: ${version.join('.')}`);
+    } catch (fallbackError) {
+      log.warn('Gagal mengambil versi fallback Baileys:', fallbackError && fallbackError.message);
+    }
+  }
 
   const sock = makeWASocket({
     ...(version ? { version } : {}),
@@ -234,7 +257,13 @@ async function start() {
       runtime.pairingCode = null;
       const code = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output
         ? lastDisconnect.error.output.statusCode : undefined;
-      log.warn(`Koneksi terputus (kode ${code})`);
+      const disconnectError = lastDisconnect && lastDisconnect.error;
+      const disconnectMessage = disconnectError && disconnectError.message;
+      const disconnectPayload = disconnectError && disconnectError.output && disconnectError.output.payload;
+      log.warn(`Koneksi terputus (kode ${code})${disconnectMessage ? `: ${disconnectMessage}` : ''}`);
+      if (disconnectPayload && (disconnectPayload.message || disconnectPayload.error)) {
+        log.warn('Detail penolakan WhatsApp:', disconnectPayload.message || disconnectPayload.error);
+      }
 
       if (code === DisconnectReason.loggedOut) {
         log.warn('Sesi di-logout / kedaluwarsa (401). Menghapus sesi lama agar bisa login ulang...');
