@@ -248,7 +248,7 @@ const HERO_QUESTIONS = [
   { name: 'Lesley', aliases: ['lesley'], role: 'Marksman/Assassin', lane: 'Gold Lane', clue: 'Penembak jitu dengan tembakan kritikal dari jarak jauh.' },
   { name: 'Hayabusa', aliases: ['hayabusa'], role: 'Assassin', lane: 'Jungler', clue: 'Ninja bayangan yang dapat berpindah melalui bayangannya.' },
   { name: 'Kagura', aliases: ['kagura'], role: 'Mage', lane: 'Mid Lane', clue: 'Mengendalikan payung sakti untuk menyerang dan berpindah.' },
-  { name: ' dyrroth', aliases: ['dyrroth'], role: 'Fighter', lane: 'EXP Lane', clue: 'Pangeran Abyss dengan serangan yang dapat mengurangi physical defense.' },
+  { name: 'Dyrroth', aliases: ['dyrroth'], role: 'Fighter', lane: 'EXP Lane', clue: 'Pangeran Abyss dengan serangan yang dapat mengurangi physical defense.' },
   { name: 'Balmond', aliases: ['balmond'], role: 'Fighter', lane: 'Jungler/EXP Lane', clue: 'Berputar menyerang lawan dan punya ultimate area berbentuk kapak.' },
   { name: 'Lancelot', aliases: ['lancelot'], role: 'Assassin', lane: 'Jungler', clue: 'Kesatria yang lincah dengan dash berulang melewati lawan.' },
 ];
@@ -543,7 +543,7 @@ module.exports = {
         return reply('❌ Gagal mencari gambar Pinterest. Coba lagi sebentar.');
       }
     },
-  },,
+  },
 
   tebakhero: {
     category: 'hiburan',
@@ -585,7 +585,7 @@ module.exports = {
       const mention = getHeroMention(msg, sender);
       const mentions = mention ? [mention] : [];
       await sock.sendMessage(jid, {
-        text: `🎉 BENAR! Jawabannya *${game.hero.name.trim()}*!\n\n@ ${sender} mendapatkan *+10 poin*!\n⭐ Total poin: *${score.points}*\n🏆 Total kemenangan: *${score.wins}*\n\nKetik *.tebakhero* untuk lanjut bermain!`.replace('@ ', '@'),
+        text: `🎉 BENAR! Jawabannya *${game.hero.name.trim()}*!\n\n@${sender} mendapatkan *+10 poin*!\n⭐ Total poin: *${score.points}*\n🏆 Total kemenangan: *${score.wins}*\n\nKetik *.tebakhero* untuk lanjut bermain!`,
         mentions,
       }, { quoted: msg });
       return true;
