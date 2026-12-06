@@ -88,6 +88,14 @@ module.exports = {
     q.setSet.run('ai_owner_rules', JSON.stringify(rules));
     return { added: true, count: rules.length, updated: existing >= 0 };
   },
+  updateAiRule: (index, rule) => {
+    const rules = module.exports.getAiRules();
+    const clean = String(rule || '').trim().slice(0, 500);
+    if (!Number.isInteger(index) || index < 1 || index > rules.length || !clean) return false;
+    rules[index - 1] = clean;
+    q.setSet.run('ai_owner_rules', JSON.stringify(rules));
+    return true;
+  },
   deleteAiRule: (index) => {
     const rules = module.exports.getAiRules();
     if (!Number.isInteger(index) || index < 1 || index > rules.length) return false;
