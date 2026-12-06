@@ -107,10 +107,13 @@ module.exports = {
     async run({ sock, msg, jid, args, reply, groupMeta }) {
       const targets = getTargetJids(msg, args, groupMeta && groupMeta.participants);
       if (!targets.length) return reply(`Format: ${config.prefix}kick @user (atau reply pesan target)`);
-      const botNum = jidToNumber(sock.user && sock.user.id);
+      const botJids = [sock.user && sock.user.id, sock.user && sock.user.lid].filter(Boolean);
       const filtered = targets.filter((t) => {
-        const n = jidToNumber(t);
-        return n !== botNum && !config.owners.includes(n);
+        const participant = (groupMeta && groupMeta.participants || []).find((p) => p && p.id === t);
+        const n = jidToNumber(t) || jidToNumber(participant && participant.phoneNumber);
+        const isBot = botJids.includes(t);
+        const isOwner = n && config.owners.includes(n);
+        return !isBot && !isOwner;
       });
       if (!filtered.length) return reply('⛔ Tidak dapat mengeluarkan bot atau owner.');
       await sock.groupParticipantsUpdate(jid, filtered, 'remove');
