@@ -99,7 +99,7 @@ module.exports = {
 
   kick: {
     category: 'grup',
-    owner: false,
+    owner: true,
     group: true,
     admin: true,
     botAdmin: true,
