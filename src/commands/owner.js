@@ -15,7 +15,7 @@ module.exports = {
     async run({ reply }) {
       const rules = db.getAiRules();
       if (!rules.length) return reply('📭 Belum ada masukan uy: yang tersimpan.');
-      return reply('🧠 *Aturan AI dari owner*\\n\\n' + rules.map((r, i) => `${i + 1}. ${r}`).join('\\n\\n') + `\\n\\nHapus: ${config.prefix}uyhapus nomor`);
+      return reply('🧠 *Aturan AI dari owner*\n\n' + rules.map((r, i) => `${i + 1}. ${r}`).join('\n\n') + `\n\nHapus: ${config.prefix}uyhapus nomor`);
     },
   },
 
@@ -25,7 +25,7 @@ module.exports = {
     desc: 'Hapus aturan AI berdasarkan nomor',
     async run({ args, reply }) {
       const n = Number(args[0]);
-      if (!Number.isInteger(n) || n < 1) return reply(`Format: ${config.prefix}uyhapus nomor\\nLihat daftar: ${config.prefix}uylist`);
+      if (!Number.isInteger(n) || n < 1) return reply(`Format: ${config.prefix}uyhapus nomor\nLihat daftar: ${config.prefix}uylist`);
       return reply(db.deleteAiRule(n) ? '🗑️ Aturan AI berhasil dihapus.' : '❌ Nomor aturan tidak ditemukan.');
     },
   },
