@@ -190,6 +190,12 @@ async function onMessage(sock, msg) {
 
   // --- GERBANG KEAMANAN ---
 
+  // Saat bot terkunci, semua perintah non-owner ditolak sebelum command apa pun diproses.
+  if (!isOwner && db.getSetting('bot_owner_only', '0') === '1') {
+    log.info(`BOT TERKUNCI: ${sender} mencoba ${config.prefix}${name}`);
+    return reply('🔒 Bot lagi dikunci, anjg! Tunggu sampai dibuka sama King Zen.');
+  }
+
   if (!isOwner && rateLimited(sender)) { log.warn(`Rate limit: ${sender}`); return; }
 
   if (!Object.prototype.hasOwnProperty.call(commands, name)) {
@@ -199,12 +205,6 @@ async function onMessage(sock, msg) {
   if (cmd.owner && !isOwner) {
     log.warn(`Non-owner coba perintah owner: ${sender} -> ${name}`);
     return reply('⛔ Perintah ini khusus owner.');
-  }
-  // Mode kunci global: hanya owner yang boleh memakai bot.
-  // Owner tetap bisa menjalankan .unlockbot untuk membuka akses kembali.
-  if (!isOwner && db.getSetting('bot_owner_only', '0') === '1') {
-    log.info(`BOT TERKUNCI: ${sender} mencoba ${config.prefix}${name}`);
-    return reply('🔒 Bot sedang dikunci oleh owner. Hanya owner yang dapat menggunakannya saat ini.');
   }
   if (!isWhitelisted && cmd.category !== 'hiburan' && name !== 'menu') {
     log.info(`TERBATAS ${sender} -> ${config.prefix}${name}`);
