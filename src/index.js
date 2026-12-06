@@ -150,7 +150,7 @@ async function onMessage(sock, msg) {
   }
 
   // Jawaban permainan tebak hero diproses sebelum pesan biasa diteruskan ke AI.
-  if (!text.startsWith(config.prefix) && isReplyToBot && commands.tebakhero && commands.tebakhero.handleAnswer) {
+  if (!text.startsWith(config.prefix) && isGroup && commands.tebakhero && commands.tebakhero.handleAnswer) {
     const handled = await commands.tebakhero.handleAnswer({ sock, msg, jid, sender, text });
     if (handled) return;
   }
