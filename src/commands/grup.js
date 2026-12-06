@@ -131,7 +131,7 @@ module.exports = {
     async run({ sock, msg, jid, args, reply, groupMeta }) {
       const targets = getTargetJids(msg, args.slice(0, -1), groupMeta && groupMeta.participants);
       if (targets.length !== 1) return reply(`Format: ${config.prefix}mute @user 10m (atau reply pesan target)`);
-      const duration = String(args[args.length - 1] || '').match(/^(\\d+)(m|h|d)$/i);
+      const duration = String(args[args.length - 1] || '').match(/^(\d+)(m|h|d)$/i);
       if (!duration) return reply('Durasi wajib diisi. Contoh: 10m, 1h, atau 1d (maksimal 24 jam).');
       const amount = Number(duration[1]);
       const unit = duration[2].toLowerCase();
