@@ -109,15 +109,16 @@ async function renderBratSticker(text, size = 'big') {
   }
 
   const lineHeight = Math.round(fontSize * 1.08);
-  const blockHeight = lines.length * lineHeight;
-  const firstBaseline = Math.round((512 - blockHeight) / 2 + fontSize * 0.82);
+  // Start near the top-left corner, with a small safe margin.
+  const leftMargin = 28;
+  const firstBaseline = Math.round(24 + fontSize * 0.9);
   const tspans = lines
-    .map((line, index) => `<tspan x="256" y="${firstBaseline + index * lineHeight}">${escapeXml(line)}</tspan>`)
+    .map((line, index) => `<tspan x="${leftMargin}" y="${firstBaseline + index * lineHeight}">${escapeXml(line)}</tspan>`)
     .join('');
 
   const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">
     <rect width="512" height="512" fill="#ffffff"/>
-    <text text-anchor="middle" font-family="Arial Black, Impact, Arial, Helvetica, sans-serif" font-weight="900"
+    <text text-anchor="start" font-family="Arial Black, Impact, Arial, Helvetica, sans-serif" font-weight="900"
       font-size="${fontSize}" fill="#000000" stroke="#000000" stroke-width="2.5"
       stroke-linejoin="round" paint-order="stroke fill">${tspans}</text>
   </svg>`;
