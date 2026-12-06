@@ -141,12 +141,12 @@ async function onMessage(sock, msg) {
   }
 
   // Masukan khusus owner untuk mengajari perilaku AI: uy: <aturan>
-  if (isOwner && /^uy\\s*:/i.test(text)) {
-    const rule = text.replace(/^uy\\s*:/i, '').trim();
+  if (isOwner && /^uy\s*:/i.test(text)) {
+    const rule = text.replace(/^uy\s*:/i, '').trim();
     if (isGroup) return reply('🔒 Kirim masukan uy: melalui chat pribadi dengan bot agar aturan owner tidak terlihat di grup.');
-    if (!rule) return reply('Format: uy: <masukan untuk AI>\\nContoh: uy: jawab dengan santai dan singkat.');
+    if (!rule) return reply('Format: uy: <masukan untuk AI>\nContoh: uy: jawab dengan santai dan singkat.');
     const saved = db.addAiRule(rule);
-    return reply(`🧠 Masukan owner berhasil disimpan!\\nAturan aktif: ${saved.count}/30\\nAI akan menerapkannya pada percakapan berikutnya.`);
+    return reply(`🧠 Masukan owner berhasil disimpan!\nAturan aktif: ${saved.count}/30\nAI akan menerapkannya pada percakapan berikutnya.`);
   }
 
   // Jawaban permainan tebak hero diproses sebelum pesan biasa diteruskan ke AI.
