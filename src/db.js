@@ -62,6 +62,18 @@ const q = {
       wins = game_points.wins + 1,
       updated_at = datetime('now')`),
   getGameScore: db.prepare('SELECT group_jid, number, name, points, wins FROM game_points WHERE group_jid = ? AND number = ?'),
+  deductGamePoints: db.prepare(`INSERT INTO game_points (group_jid, number, name, points, wins, updated_at)
+    VALUES (?, ?, ?, 0, 0, datetime('now'))
+    ON CONFLICT(group_jid, number) DO UPDATE SET
+      name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE game_points.name END,
+      points = MAX(0, game_points.points - ?),
+      updated_at = datetime('now')`),
+  adjustGamePoints: db.prepare(`INSERT INTO game_points (group_jid, number, name, points, wins, updated_at)
+    VALUES (?, ?, ?, ?, 0, datetime('now'))
+    ON CONFLICT(group_jid, number) DO UPDATE SET
+      name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE game_points.name END,
+      points = MAX(0, game_points.points + excluded.points),
+      updated_at = datetime('now')`),
   topGameScores: db.prepare('SELECT number, name, points, wins FROM game_points WHERE group_jid = ? ORDER BY points DESC, wins DESC, name COLLATE NOCASE ASC LIMIT ?'),
   setGrp: db.prepare(`INSERT INTO group_settings (jid, antilink, welcome, updated_at)
     VALUES (?, ?, ?, datetime('now'))
@@ -124,6 +136,17 @@ module.exports = {
   clearAiRules: () => { q.setSet.run('ai_owner_rules', '[]'); },
   addGamePoints: (jid, number, name, points = 10) => {
     q.addGamePoints.run(String(jid), String(number), String(name || ''), Math.max(0, Number(points) || 0));
+    return q.getGameScore.get(String(jid), String(number));
+  },
+  deductGamePoints: (jid, number, name, points = 5) => {
+    const amount = Math.max(0, Number(points) || 0);
+    q.deductGamePoints.run(String(jid), String(number), String(name || ''), amount, amount);
+    return q.getGameScore.get(String(jid), String(number));
+  },
+  adjustGamePoints: (jid, number, name, points) => {
+    const delta = Number(points);
+    if (!Number.isFinite(delta) || !Number.isInteger(delta) || delta === 0) return null;
+    q.adjustGamePoints.run(String(jid), String(number), String(name || ''), delta);
     return q.getGameScore.get(String(jid), String(number));
   },
   getGameScore: (jid, number) => q.getGameScore.get(String(jid), String(number)) || {
