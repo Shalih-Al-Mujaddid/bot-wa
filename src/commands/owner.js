@@ -72,20 +72,21 @@ module.exports = {
   addpoint: {
     category: 'owner',
     owner: true,
-    desc: (p) => `Tambah poin game member → ${p}addpoint @member jumlah`,
-    async run({ msg, jid, isGroup, args, reply }) {
+    desc: (p) => `Tambah poin game → ${p}addpoint [@member] jumlah`,
+    async run({ msg, jid, sender, isGroup, args, reply }) {
       if (!isGroup) return reply('Perintah ini hanya bisa digunakan di grup karena poin dihitung per grup.');
       const amount = Number(args[args.length - 1]);
       if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1000000) {
-        return reply(`Format: ${config.prefix}addpoint @member jumlah\nContoh: ${config.prefix}addpoint @member 100`);
+        return reply(`Format: ${config.prefix}addpoint [@member] jumlah\\nContoh: ${config.prefix}addpoint 200 atau ${config.prefix}addpoint @member 100`);
       }
       const targets = getTargetJids(msg, args.slice(0, -1));
-      if (targets.length !== 1) return reply(`Tag atau reply satu member.\nFormat: ${config.prefix}addpoint @member jumlah`);
-      const target = targets[0];
+      if (targets.length > 1) return reply(`Tag atau reply maksimal satu member.\\nFormat: ${config.prefix}addpoint [@member] jumlah`);
+      const target = targets.length === 1 ? targets[0] : sender;
       const number = jidToNumber(target);
-      if (!number) return reply('❌ Nomor member tidak terbaca.');
+      if (!number) return reply('❌ Nomor penerima poin tidak terbaca.');
       const score = db.adjustGamePoints(jid, number, '', amount);
-      return reply(`👑 Owner menambahkan *+${amount} poin* untuk ${number}.\n⭐ Total poin sekarang: *${score.points}*\n🏆 Menang: *${score.wins} ronde*.`);
+      const self = targets.length === 0;
+      return reply(`👑 Owner menambahkan *+${amount} poin* untuk ${self ? 'dirinya sendiri' : number}.\\n⭐ Total poin sekarang: *${score.points}*\\n🏆 Menang: *${score.wins} ronde*.`);
     },
   },
 
