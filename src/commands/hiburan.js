@@ -337,26 +337,26 @@ async function findDownloadableAudiusTrack(video) {
 
 const activeHeroGames = new Map();
 const HERO_QUESTIONS = [
-  { name: 'Miya', aliases: ['miya'], role: 'Marksman', lane: 'Gold Lane', clue: 'Pemanah yang dapat menghilang dan meningkatkan kecepatan serang.' },
-  { name: 'Layla', aliases: ['layla'], role: 'Marksman', lane: 'Gold Lane', clue: 'Penembak jarak jauh yang jangkauan serangannya makin luas saat level naik.' },
-  { name: 'Alucard', aliases: ['alucard'], role: 'Fighter/Assassin', lane: 'Jungler', clue: 'Petarung pemburu iblis yang terkenal dengan lifesteal.' },
-  { name: 'Tigreal', aliases: ['tigreal'], role: 'Tank', lane: 'Roam', clue: 'Ksatria dengan kemampuan menarik dan mengumpulkan lawan.' },
-  { name: 'Nana', aliases: ['nana'], role: 'Mage', lane: 'Mid Lane', clue: 'Memiliki Molina yang bisa mengubah lawan menjadi makhluk kecil.' },
-  { name: 'Fanny', aliases: ['fanny'], role: 'Assassin', lane: 'Jungler', clue: 'Bergerak cepat melintasi map menggunakan kabel.' },
-  { name: 'Franco', aliases: ['franco'], role: 'Tank', lane: 'Roam', clue: 'Terkenal dengan hook untuk menarik lawan dari kejauhan.' },
-  { name: 'Eudora', aliases: ['eudora'], role: 'Mage', lane: 'Mid Lane', clue: 'Ahli petir dengan combo burst damage.' },
-  { name: 'Saber', aliases: ['saber'], role: 'Assassin', lane: 'Jungler', clue: 'Mengunci satu target dan mengangkatnya ke udara.' },
-  { name: 'Gusion', aliases: ['gusion'], role: 'Assassin', lane: 'Jungler', clue: 'Menggunakan belati dan combo yang sangat cepat.' },
-  { name: 'Chou', aliases: ['chou'], role: 'Fighter', lane: 'EXP Lane', clue: 'Petarung bela diri yang bisa menendang lawan menjauh.' },
-  { name: 'Johnson', aliases: ['johnson'], role: 'Tank', lane: 'Roam', clue: 'Bisa berubah menjadi mobil dan membawa satu teman.' },
-  { name: 'Angela', aliases: ['angela'], role: 'Support', lane: 'Roam', clue: 'Dapat masuk ke tubuh teman untuk memberi perlindungan.' },
-  { name: 'Harley', aliases: ['harley'], role: 'Mage/Assassin', lane: 'Jungler', clue: 'Penyihir kecil yang berpindah tempat dengan topi.' },
-  { name: 'Lesley', aliases: ['lesley'], role: 'Marksman/Assassin', lane: 'Gold Lane', clue: 'Penembak jitu dengan tembakan kritikal dari jarak jauh.' },
-  { name: 'Hayabusa', aliases: ['hayabusa'], role: 'Assassin', lane: 'Jungler', clue: 'Ninja bayangan yang dapat berpindah melalui bayangannya.' },
-  { name: 'Kagura', aliases: ['kagura'], role: 'Mage', lane: 'Mid Lane', clue: 'Mengendalikan payung sakti untuk menyerang dan berpindah.' },
-  { name: 'Dyrroth', aliases: ['dyrroth'], role: 'Fighter', lane: 'EXP Lane', clue: 'Pangeran Abyss dengan serangan yang dapat mengurangi physical defense.' },
-  { name: 'Balmond', aliases: ['balmond'], role: 'Fighter', lane: 'Jungler/EXP Lane', clue: 'Berputar menyerang lawan dan punya ultimate area berbentuk kapak.' },
-  { name: 'Lancelot', aliases: ['lancelot'], role: 'Assassin', lane: 'Jungler', clue: 'Kesatria yang lincah dengan dash berulang melewati lawan.' },
+  { name: 'Miya', aliases: ['miya'], role: 'Marksman', lane: 'Gold Lane', clue: 'Semakin lama ia menjaga jarak, semakin sulit lawan mengejarnya.' },
+  { name: 'Layla', aliases: ['layla'], role: 'Marksman', lane: 'Gold Lane', clue: 'Ancaman utamanya terasa ketika pertarungan berlangsung dari jarak yang sangat jauh.' },
+  { name: 'Alucard', aliases: ['alucard'], role: 'Fighter/Assassin', lane: 'Jungler', clue: 'Ia justru semakin berbahaya ketika berhasil terus menempel pada targetnya.' },
+  { name: 'Tigreal', aliases: ['tigreal'], role: 'Tank', lane: 'Roam', clue: 'Kehadirannya bisa mengubah posisi banyak lawan sekaligus dalam satu momen.' },
+  { name: 'Nana', aliases: ['nana'], role: 'Mage', lane: 'Mid Lane', clue: 'Jangan remehkan teman kecil yang sering menemaninya.' },
+  { name: 'Fanny', aliases: ['fanny'], role: 'Assassin', lane: 'Jungler', clue: 'Dinding dan sudut medan tempur justru menjadi jalur tercepat baginya.' },
+  { name: 'Franco', aliases: ['franco'], role: 'Tank', lane: 'Roam', clue: 'Satu kesalahan menjaga posisi bisa membuat lawan tiba-tiba menghilang dari barisannya.' },
+  { name: 'Eudora', aliases: ['eudora'], role: 'Mage', lane: 'Mid Lane', clue: 'Saat tanda-tandanya muncul, lawan biasanya tak punya banyak waktu untuk bereaksi.' },
+  { name: 'Saber', aliases: ['saber'], role: 'Assassin', lane: 'Jungler', clue: 'Ia lebih suka memastikan satu target tak sempat ikut bertarung.' },
+  { name: 'Gusion', aliases: ['gusion'], role: 'Assassin', lane: 'Jungler', clue: 'Serangannya terasa seperti rangkaian gerakan singkat yang sulit diikuti mata.' },
+  { name: 'Chou', aliases: ['chou'], role: 'Fighter', lane: 'EXP Lane', clue: 'Ia bisa memisahkan satu lawan dari kelompoknya hanya dengan satu gerakan.' },
+  { name: 'Johnson', aliases: ['johnson'], role: 'Tank', lane: 'Roam', clue: 'Perjalanan menuju pertarungan kadang dimulai dengan suara mesin.' },
+  { name: 'Angela', aliases: ['angela'], role: 'Support', lane: 'Roam', clue: 'Ia bisa hadir di tempat yang jauh tanpa harus berjalan ke sana.' },
+  { name: 'Harley', aliases: ['harley'], role: 'Mage/Assassin', lane: 'Jungler', clue: 'Benda yang biasa dipakai di kepala menjadi bagian penting dari triknya.' },
+  { name: 'Lesley', aliases: ['lesley'], role: 'Marksman/Assassin', lane: 'Gold Lane', clue: 'Ia lebih suka menunggu momen yang tepat daripada membuka pertarungan.' },
+  { name: 'Hayabusa', aliases: ['hayabusa'], role: 'Assassin', lane: 'Jungler', clue: 'Mengejar sosok aslinya bukan selalu cara terbaik untuk menemukannya.' },
+  { name: 'Kagura', aliases: ['kagura'], role: 'Mage', lane: 'Mid Lane', clue: 'Sebuah benda yang tampak biasa menjadi pusat dari hampir semua gerakannya.' },
+  { name: 'Dyrroth', aliases: ['dyrroth'], role: 'Fighter', lane: 'EXP Lane', clue: 'Darah keturunannya membuatnya berada di antara dua dunia yang bertentangan.' },
+  { name: 'Balmond', aliases: ['balmond'], role: 'Fighter', lane: 'Jungler/EXP Lane', clue: 'Ia tak perlu banyak trik; terus berada di tengah keributan adalah keahliannya.' },
+  { name: 'Lancelot', aliases: ['lancelot'], role: 'Assassin', lane: 'Jungler', clue: 'Gerakannya sulit dihentikan ketika ia menemukan jalur untuk terus maju.' },
 ];
 
 function normalizeHeroAnswer(value) {
@@ -660,8 +660,6 @@ module.exports = {
       const sentQuestion = await reply(
         `🎮 *TEBAK HERO MOBILE LEGENDS!*\n\n` +
         `❓ Siapakah hero ini?\n\n` +
-        `🛡️ Role: *${hero.role}*\n` +
-        `🗺️ Lane: *${hero.lane}*\n` +
         `💡 Petunjuk: ${hero.clue}\n\n` +
         `⏳ Waktu: *30 detik*\n` +
         `🏆 Jawaban benar: *+10 poin*\n\n` +
