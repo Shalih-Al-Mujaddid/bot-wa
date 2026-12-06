@@ -272,7 +272,6 @@ async function start() {
     generateHighQualityLinkPreview: false,
   });
 
-  let pairingRequested = false;
   sock.ev.on('creds.update', saveCreds);
 
   sock.ev.on('connection.update', async (u) => {
@@ -280,19 +279,8 @@ async function start() {
 
     if (qr) {
       runtime.qr = qr;
-      if (config.pairingNumber && !sock.authState.creds.registered) {
-        if (!pairingRequested) {
-          pairingRequested = true;
-          try {
-            const code = await sock.requestPairingCode(config.pairingNumber);
-            runtime.pairingCode = code;
-            log.info(`KODE PAIRING: ${code}  (WhatsApp > Perangkat tertaut > Tautkan dengan nomor telepon)`);
-          } catch (e) { log.error('Gagal meminta pairing code:', e.message); pairingRequested = false; }
-        }
-      } else {
-        log.info('Scan QR berikut: WhatsApp > Perangkat tertaut > Tautkan perangkat');
-        qrcode.generate(qr, { small: true });
-      }
+      log.info('Scan QR berikut: WhatsApp > Perangkat tertaut > Tautkan perangkat');
+      qrcode.generate(qr, { small: true });
     }
 
     if (connection) { runtime.connection = connection; runtime.since = Date.now(); }
