@@ -138,6 +138,12 @@ async function onMessage(sock, msg) {
     return reply(`🧠 Masukan owner berhasil disimpan!\\nAturan aktif: ${saved.count}/30\\nAI akan menerapkannya pada percakapan berikutnya.`);
   }
 
+  // Jawaban permainan tebak hero diproses sebelum pesan biasa diteruskan ke AI.
+  if (!text.startsWith(config.prefix) && commands.tebakhero && commands.tebakhero.handleAnswer) {
+    const handled = await commands.tebakhero.handleAnswer({ sock, msg, jid, sender, text });
+    if (handled) return;
+  }
+
   // Pesan biasa diteruskan ke AI hanya untuk owner/whitelist; command tetap diproses di bawah.
   if (!text.startsWith(config.prefix)) {
     if (!text || !isWhitelisted || !config.ai.apiKey) return;
