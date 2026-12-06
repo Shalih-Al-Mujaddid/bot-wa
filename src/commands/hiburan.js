@@ -836,7 +836,7 @@ module.exports = {
       }
       activeHeroGames.delete(jid);
       if (game.timer) clearTimeout(game.timer);
-      return reply(`🏳️ Ronde selesai! Jawabannya adalah *${game.hero.name.trim()}*.\\nKetik *.tebakhero* untuk bermain lagi.`);
+      return reply(`🏳️ Ronde selesai! Jawabannya adalah *${game.hero.name.trim()}*.\nKetik *.tebakhero* untuk bermain lagi.`);
     },
   },
 
