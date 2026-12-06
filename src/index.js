@@ -114,7 +114,7 @@ async function onMessage(sock, msg) {
 
 
   // --- ANTILINK GRUP ---
-  if (isGroup && !msg.key.fromMe && text && LINK_REGEX.test(text)) {
+  const linkCheckText = text.replace(/[\\u200B-\\u200D\\uFEFF]/g, '').replace(/\\s*(?:\\[\\.\\]|\\(\\.\\)|\\{dot\\})\\s*/gi, '.');\n  if (isGroup && !msg.key.fromMe && linkCheckText && LINK_REGEX.test(linkCheckText)) {
     const gs = db.getGroupSettings(jid);
     if (gs.antilink) {
       try {
