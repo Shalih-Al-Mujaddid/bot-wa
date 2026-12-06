@@ -296,9 +296,9 @@ async function findDownloadableAudiusTrack(video) {
   const tracks = ((data && data.data) || []).filter((track) =>
     track && (track.is_downloadable === true || track.isDownloadable === true));
   if (!tracks.length) return null;
-  const title = String(video.title || '').toLowerCase().replace(/\\s+/g, ' ').trim();
+  const title = String(video.title || '').toLowerCase().replace(/\s+/g, ' ').trim();
   return tracks.find((track) =>
-    String(track.title || '').toLowerCase().replace(/\\s+/g, ' ').trim() === title) || tracks[0];
+    String(track.title || '').toLowerCase().replace(/\s+/g, ' ').trim() === title) || tracks[0];
 }
 
 
