@@ -546,7 +546,8 @@ module.exports = {
     async run({ reply }) {
       try {
         const data = await fetchJson('https://dummyjson.com/quotes/random');
-        return reply(`💬 _"${data.quote}"_\n\n— *${data.author}*`);
+        const translated = await askAi(`Terjemahkan kutipan berikut ke bahasa Indonesia yang alami dan mudah dipahami. Pertahankan maknanya, jangan tambahkan penjelasan atau kutipan baru. Keluarkan hanya hasil terjemahan:\n${data.quote}`);
+        return reply(`💬 _"${translated}"_\n\n— *${data.author}*\n\n_(diterjemahkan ke bahasa Indonesia)_`);
       } catch (e) {
         log.error('Quote error:', e && e.message);
         return reply('❌ Gagal mengambil quote dari server. Coba lagi sebentar.');
@@ -561,7 +562,8 @@ module.exports = {
     async run({ reply }) {
       try {
         const data = await fetchJson('https://uselessfacts.jsph.pl/api/v2/facts/random?language=en');
-        return reply(`🧠 *Fakta Unik*\n\n${data.text}`);
+        const translated = await askAi(`Terjemahkan fakta berikut ke bahasa Indonesia yang alami dan mudah dipahami. Pertahankan angka, nama, dan makna faktanya. Jangan menambah informasi. Keluarkan hanya hasil terjemahan:\n${data.text}`);
+        return reply(`🧠 *Fakta Unik*\n\n${translated}`);
       } catch (e) {
         log.error('Fact error:', e && e.message);
         return reply('❌ Gagal mengambil fakta dari server. Coba lagi sebentar.');
