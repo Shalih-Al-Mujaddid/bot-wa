@@ -69,6 +69,38 @@ module.exports = {
   },
 
 
+  lockbot: {
+    category: 'owner',
+    owner: true,
+    desc: 'Kunci bot agar hanya owner yang bisa memakai',
+    async run({ reply }) {
+      db.setSetting('bot_owner_only', '1');
+      return reply('🔒 Bot berhasil dikunci. Sekarang hanya owner yang bisa menggunakan perintah bot. Buka kembali dengan .unlockbot.');
+    },
+  },
+
+  unlockbot: {
+    category: 'owner',
+    owner: true,
+    desc: 'Buka kunci bot untuk pengguna lain',
+    async run({ reply }) {
+      db.setSetting('bot_owner_only', '0');
+      return reply('🔓 Kunci bot berhasil dibuka. Pengguna lain bisa memakai bot sesuai aturan akses sebelumnya.');
+    },
+  },
+
+  lockstatus: {
+    category: 'owner',
+    owner: true,
+    desc: 'Lihat status kunci bot',
+    async run({ reply }) {
+      const locked = db.getSetting('bot_owner_only', '0') === '1';
+      return reply(locked
+        ? '🔒 Status bot: TERKUNCI. Hanya owner yang bisa menggunakan bot. Buka dengan .unlockbot.'
+        : '🔓 Status bot: TERBUKA. Akses berjalan sesuai aturan whitelist dan menu publik.');
+    },
+  },
+
   addpoint: {
     category: 'owner',
     owner: true,
