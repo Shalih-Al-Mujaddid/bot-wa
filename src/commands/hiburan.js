@@ -556,7 +556,7 @@ module.exports = {
         return reply('🎮 Masih ada ronde yang berjalan! Silakan tebak hero yang sedang ditampilkan atau ketik .nyerah.');
       }
       const hero = HERO_QUESTIONS[Math.floor(Math.random() * HERO_QUESTIONS.length)];
-      const game = { hero, expiresAt: Date.now() + 30_000, timer: null };
+      const game = { hero, expiresAt: Date.now() + 30_000, timer: null, promptMessageId: null };
       game.timer = setTimeout(async () => {
         if (activeHeroGames.get(jid) !== game) return;
         activeHeroGames.delete(jid);
@@ -570,21 +570,27 @@ module.exports = {
       }, 30_000);
       if (game.timer.unref) game.timer.unref();
       activeHeroGames.set(jid, game);
-      return reply(
-        `🎮 *TEBAK HERO MOBILE LEGENDS!*\n\n` +
-        `❓ Siapakah hero ini?\n\n` +
-        `🛡️ Role: *${hero.role}*\n` +
-        `🗺️ Lane: *${hero.lane}*\n` +
-        `💡 Petunjuk: ${hero.clue}\n\n` +
-        `⏳ Waktu: *30 detik*\n` +
-        `🏆 Jawaban benar: *+10 poin*\n\n` +
-        `Ketik nama heronya untuk menjawab!\nKetik *.nyerah* untuk menyerah.`
+      const sentQuestion = await reply(
+        `🎮 *TEBAK HERO MOBILE LEGENDS!*\\n\\n` +
+        `❓ Siapakah hero ini?\\n\\n` +
+        `🛡️ Role: *${hero.role}*\\n` +
+        `🗺️ Lane: *${hero.lane}*\\n` +
+        `💡 Petunjuk: ${hero.clue}\\n\\n` +
+        `⏳ Waktu: *30 detik*\\n` +
+        `🏆 Jawaban benar: *+10 poin*\\n\\n` +
+        `Balas pesan soal ini dengan nama heronya untuk menjawab!\\nKetik *.nyerah* dengan me-reply pesan soal untuk menyerah.`
       );
+      game.promptMessageId = sentQuestion && sentQuestion.key && sentQuestion.key.id;
+      return sentQuestion;
     },
     async handleAnswer({ sock, msg, jid, sender, text }) {
       if (!jid.endsWith('@g.us') || !text || text.startsWith(config.prefix)) return false;
       const game = activeHeroGames.get(jid);
       if (!game) return false;
+      const contextInfo = msg.message && msg.message.extendedTextMessage &&
+        msg.message.extendedTextMessage.contextInfo;
+      const quotedId = contextInfo && contextInfo.stanzaId;
+      if (!quotedId || !game.promptMessageId || quotedId !== game.promptMessageId) return false;
       if (Date.now() >= game.expiresAt) {
         activeHeroGames.delete(jid);
         await sock.sendMessage(jid, { text: `⏰ Waktu habis! Jawabannya adalah *${game.hero.name.trim()}*. Ketik *.tebakhero* untuk ronde baru.` }, { quoted: msg });
