@@ -19,6 +19,20 @@ module.exports = {
     },
   },
 
+  uyedit: {
+    category: 'owner',
+    owner: true,
+    desc: (p) => `Edit aturan AI → ${p}uyedit nomor aturan teks baru`,
+    async run({ args, reply }) {
+      const n = Number(args[0]);
+      const rule = args.slice(1).join(' ').trim();
+      if (!Number.isInteger(n) || n < 1 || !rule) {
+        return reply(`Format: ${config.prefix}uyedit nomor aturan teks baru\\nLihat daftar: ${config.prefix}uylist`);
+      }
+      return reply(db.updateAiRule(n, rule) ? '✏️ Aturan AI berhasil diperbarui.' : '❌ Nomor aturan tidak ditemukan atau teks kosong.');
+    },
+  },
+
   uyhapus: {
     category: 'owner',
     owner: true,
