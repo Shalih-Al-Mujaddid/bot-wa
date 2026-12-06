@@ -79,6 +79,19 @@ async function onMessage(sock, msg) {
   if (!sender) { log.warn('Pengirim tidak dapat diverifikasi -> ditolak'); return; }
   const isOwner = config.owners.includes(sender);
   const isWhitelisted = isOwner || db.hasAccess(sender);
+
+  // Mute individual: hapus pesan anggota selama masa mute masih aktif.
+  if (isGroup && !msg.key.fromMe) {
+    const mutedUntil = db.getGroupMute(jid, sender);
+    if (mutedUntil) {
+      try {
+        await sock.sendMessage(jid, { delete: msg.key });
+        return;
+      } catch (e) {
+        log.warn('Gagal menghapus pesan anggota yang di-mute:', e && e.message);
+      }
+    }
+  }
   const reply = (t) => sock.sendMessage(jid, { text: t }, { quoted: msg });
 
   // Bot hanya memproses pesan yang me-reply pesan milik bot sendiri.
