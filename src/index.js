@@ -90,8 +90,7 @@ async function onMessage(sock, msg) {
   const quotedSender = quotedParticipant ? String(quotedParticipant).split(':')[0].toLowerCase() : '';
   const isReplyToBot = Boolean(contextInfo && contextInfo.stanzaId && quotedSender && botJids.includes(quotedSender));
 
-  const isMenuCommand = text.toLowerCase() === `${config.prefix}menu`.toLowerCase();
-  if (!isReplyToBot && !isMenuCommand) return;
+  // Perintah ber-prefix boleh dijalankan tanpa reply. Pesan biasa tetap wajib reply ke bot.
 
   // --- PILIHAN AUDIO AUDIUS ---
   if (/^[1-5]$/.test(text) && msg.message &&
@@ -151,14 +150,14 @@ async function onMessage(sock, msg) {
   }
 
   // Jawaban permainan tebak hero diproses sebelum pesan biasa diteruskan ke AI.
-  if (!text.startsWith(config.prefix) && commands.tebakhero && commands.tebakhero.handleAnswer) {
+  if (!text.startsWith(config.prefix) && isReplyToBot && commands.tebakhero && commands.tebakhero.handleAnswer) {
     const handled = await commands.tebakhero.handleAnswer({ sock, msg, jid, sender, text });
     if (handled) return;
   }
 
-  // Pesan biasa diteruskan ke AI hanya untuk owner/whitelist; command tetap diproses di bawah.
+  // Semua pesan biasa (termasuk jawaban game) wajib berupa reply ke pesan bot.
   if (!text.startsWith(config.prefix)) {
-    if (!text || !isWhitelisted || !config.ai.apiKey) return;
+    if (!isReplyToBot || !text || !isWhitelisted || !config.ai.apiKey) return;
     try {
       const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db });
       return reply(answer);
