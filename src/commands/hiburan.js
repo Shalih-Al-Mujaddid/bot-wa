@@ -9,6 +9,7 @@ const sharp = require('sharp');
 const ffmpegPath = require('ffmpeg-static');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const config = require('../config');
+const db = require('../db');
 const { log } = require('../utils');
 
 const execFileAsync = promisify(execFile);
@@ -224,6 +225,40 @@ async function askAi(prompt) {
   const text = Array.isArray(parts) ? parts.map((p) => p.text || '').join('') : '';
   if (!text.trim()) throw new Error('Respons AI kosong.');
   return text.trim();
+}
+
+
+
+const activeHeroGames = new Map();
+const HERO_QUESTIONS = [
+  { name: 'Miya', aliases: ['miya'], role: 'Marksman', lane: 'Gold Lane', clue: 'Pemanah yang dapat menghilang dan meningkatkan kecepatan serang.' },
+  { name: 'Layla', aliases: ['layla'], role: 'Marksman', lane: 'Gold Lane', clue: 'Penembak jarak jauh yang jangkauan serangannya makin luas saat level naik.' },
+  { name: 'Alucard', aliases: ['alucard'], role: 'Fighter/Assassin', lane: 'Jungler', clue: 'Petarung pemburu iblis yang terkenal dengan lifesteal.' },
+  { name: 'Tigreal', aliases: ['tigreal'], role: 'Tank', lane: 'Roam', clue: 'Ksatria dengan kemampuan menarik dan mengumpulkan lawan.' },
+  { name: 'Nana', aliases: ['nana'], role: 'Mage', lane: 'Mid Lane', clue: 'Memiliki Molina yang bisa mengubah lawan menjadi makhluk kecil.' },
+  { name: 'Fanny', aliases: ['fanny'], role: 'Assassin', lane: 'Jungler', clue: 'Bergerak cepat melintasi map menggunakan kabel.' },
+  { name: 'Franco', aliases: ['franco'], role: 'Tank', lane: 'Roam', clue: 'Terkenal dengan hook untuk menarik lawan dari kejauhan.' },
+  { name: 'Eudora', aliases: ['eudora'], role: 'Mage', lane: 'Mid Lane', clue: 'Ahli petir dengan combo burst damage.' },
+  { name: 'Saber', aliases: ['saber'], role: 'Assassin', lane: 'Jungler', clue: 'Mengunci satu target dan mengangkatnya ke udara.' },
+  { name: 'Gusion', aliases: ['gusion'], role: 'Assassin', lane: 'Jungler', clue: 'Menggunakan belati dan combo yang sangat cepat.' },
+  { name: 'Chou', aliases: ['chou'], role: 'Fighter', lane: 'EXP Lane', clue: 'Petarung bela diri yang bisa menendang lawan menjauh.' },
+  { name: 'Johnson', aliases: ['johnson'], role: 'Tank', lane: 'Roam', clue: 'Bisa berubah menjadi mobil dan membawa satu teman.' },
+  { name: 'Angela', aliases: ['angela'], role: 'Support', lane: 'Roam', clue: 'Dapat masuk ke tubuh teman untuk memberi perlindungan.' },
+  { name: 'Harley', aliases: ['harley'], role: 'Mage/Assassin', lane: 'Jungler', clue: 'Penyihir kecil yang berpindah tempat dengan topi.' },
+  { name: 'Lesley', aliases: ['lesley'], role: 'Marksman/Assassin', lane: 'Gold Lane', clue: 'Penembak jitu dengan tembakan kritikal dari jarak jauh.' },
+  { name: 'Hayabusa', aliases: ['hayabusa'], role: 'Assassin', lane: 'Jungler', clue: 'Ninja bayangan yang dapat berpindah melalui bayangannya.' },
+  { name: 'Kagura', aliases: ['kagura'], role: 'Mage', lane: 'Mid Lane', clue: 'Mengendalikan payung sakti untuk menyerang dan berpindah.' },
+  { name: ' dyrroth', aliases: ['dyrroth'], role: 'Fighter', lane: 'EXP Lane', clue: 'Pangeran Abyss dengan serangan yang dapat mengurangi physical defense.' },
+  { name: 'Balmond', aliases: ['balmond'], role: 'Fighter', lane: 'Jungler/EXP Lane', clue: 'Berputar menyerang lawan dan punya ultimate area berbentuk kapak.' },
+  { name: 'Lancelot', aliases: ['lancelot'], role: 'Assassin', lane: 'Jungler', clue: 'Kesatria yang lincah dengan dash berulang melewati lawan.' },
+];
+
+function normalizeHeroAnswer(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function getHeroMention(msg, sender) {
+  return (msg.key && msg.key.participant) || (sender ? `${sender}@s.whatsapp.net` : '');
 }
 
 module.exports = {
@@ -508,5 +543,90 @@ module.exports = {
         return reply('❌ Gagal mencari gambar Pinterest. Coba lagi sebentar.');
       }
     },
+  },,
+
+  tebakhero: {
+    category: 'hiburan',
+    owner: false,
+    desc: (p) => `Mulai tebak hero Mobile Legends → ${p}tebakhero`,
+    async run({ jid, isGroup, reply }) {
+      if (!isGroup) return reply('🎮 Fitur tebak hero hanya bisa dimainkan di grup WhatsApp.');
+      const current = activeHeroGames.get(jid);
+      if (current && Date.now() < current.expiresAt) {
+        return reply('🎮 Masih ada ronde yang berjalan! Silakan tebak hero yang sedang ditampilkan atau ketik .nyerah.');
+      }
+      const hero = HERO_QUESTIONS[Math.floor(Math.random() * HERO_QUESTIONS.length)];
+      activeHeroGames.set(jid, { hero, expiresAt: Date.now() + 30_000 });
+      return reply(
+        `🎮 *TEBAK HERO MOBILE LEGENDS!*\n\n` +
+        `❓ Siapakah hero ini?\n\n` +
+        `🛡️ Role: *${hero.role}*\n` +
+        `🗺️ Lane: *${hero.lane}*\n` +
+        `💡 Petunjuk: ${hero.clue}\n\n` +
+        `⏳ Waktu: *30 detik*\n` +
+        `🏆 Jawaban benar: *+10 poin*\n\n` +
+        `Ketik nama heronya untuk menjawab!\nKetik *.nyerah* untuk menyerah.`
+      );
+    },
+    async handleAnswer({ sock, msg, jid, sender, text }) {
+      if (!jid.endsWith('@g.us') || !text || text.startsWith(config.prefix)) return false;
+      const game = activeHeroGames.get(jid);
+      if (!game) return false;
+      if (Date.now() >= game.expiresAt) {
+        activeHeroGames.delete(jid);
+        await sock.sendMessage(jid, { text: `⏰ Waktu habis! Jawabannya adalah *${game.hero.name.trim()}*. Ketik *.tebakhero* untuk ronde baru.` }, { quoted: msg });
+        return true;
+      }
+      const guess = normalizeHeroAnswer(text);
+      if (!game.hero.aliases.some((alias) => normalizeHeroAnswer(alias) === guess)) return false;
+      activeHeroGames.delete(jid);
+      const name = (msg.pushName || '').trim().slice(0, 60);
+      const score = db.addGamePoints(jid, sender, name, 10);
+      const mention = getHeroMention(msg, sender);
+      const mentions = mention ? [mention] : [];
+      await sock.sendMessage(jid, {
+        text: `🎉 BENAR! Jawabannya *${game.hero.name.trim()}*!\n\n@ ${sender} mendapatkan *+10 poin*!\n⭐ Total poin: *${score.points}*\n🏆 Total kemenangan: *${score.wins}*\n\nKetik *.tebakhero* untuk lanjut bermain!`.replace('@ ', '@'),
+        mentions,
+      }, { quoted: msg });
+      return true;
+    },
   },
+
+  nyerah: {
+    category: 'hiburan',
+    owner: false,
+    desc: 'Menyerah pada ronde tebak hero',
+    async run({ jid, isGroup, reply }) {
+      if (!isGroup) return reply('Perintah ini hanya bisa digunakan di grup.');
+      const game = activeHeroGames.get(jid);
+      if (!game) return reply('Tidak ada ronde tebak hero yang sedang berjalan.');
+      activeHeroGames.delete(jid);
+      return reply(`🏳️ Ronde selesai! Jawabannya adalah *${game.hero.name.trim()}*.\nKetik *.tebakhero* untuk bermain lagi.`);
+    },
+  },
+
+  skortebak: {
+    category: 'hiburan',
+    owner: false,
+    desc: 'Lihat poin tebak hero milikmu',
+    async run({ jid, isGroup, sender, reply }) {
+      if (!isGroup) return reply('🎮 Skor tebak hero hanya tersedia di grup.');
+      const score = db.getGameScore(jid, sender);
+      return reply(`🏆 *SKOR TEBAK HERO*\n\nPoin kamu: *${score.points}*\nMenang: *${score.wins} ronde*\n\nKetik *.ranktebak* untuk melihat peringkat grup.`);
+    },
+  },
+
+  ranktebak: {
+    category: 'hiburan',
+    owner: false,
+    desc: 'Lihat peringkat poin tebak hero grup',
+    async run({ jid, isGroup, reply }) {
+      if (!isGroup) return reply('🎮 Peringkat tebak hero hanya tersedia di grup.');
+      const rows = db.getGameLeaderboard(jid, 10);
+      if (!rows.length) return reply('🏆 Belum ada skor. Jadilah yang pertama bermain dengan mengetik *.tebakhero*!');
+      const lines = rows.map((row, index) => `${index + 1}. ${row.name || row.number} — *${row.points} poin* (${row.wins} menang)`);
+      return reply(`🏆 *RANKING TEBAK HERO*\n\n${lines.join('\n')}\n\nMain dan kumpulkan poin untuk naik peringkat!`);
+    },
+  },
+
 };
