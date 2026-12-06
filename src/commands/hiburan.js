@@ -94,10 +94,18 @@ async function renderBratSticker(text, size = 'big') {
 
   let maxChars = Math.max(5, Math.floor(456 / (fontSize * 0.58)));
   let lines = wrapText(clean, maxChars).slice(0, 8);
-  while (lines.length > 5 && fontSize > (big ? 42 : 28)) {
-    fontSize -= 4;
+  const minFontSize = big ? 28 : 20;
+  while (lines.length > 5 && fontSize > minFontSize) {
+    fontSize = Math.max(minFontSize, fontSize - 4);
     maxChars = Math.max(5, Math.floor(456 / (fontSize * 0.58)));
-    lines = wrapText(clean, maxChars).slice(0, 8);
+    lines = wrapText(clean, maxChars);
+  }
+
+  // Keep every line and scale down further only if needed to fit the canvas.
+  while (lines.length > 5 && fontSize > 16) {
+    fontSize -= 2;
+    maxChars = Math.max(5, Math.floor(456 / (fontSize * 0.58)));
+    lines = wrapText(clean, maxChars);
   }
 
   const lineHeight = Math.round(fontSize * 1.08);
