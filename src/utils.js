@@ -124,15 +124,22 @@ function getTargetJids(msg, args = [], participants = []) {
 
 /** Cek apakah peserta adalah admin/superadmin grup (mendukung @s.whatsapp.net & @lid). */
 function isParticipantAdmin(participants = [], jid = '', number = '') {
-  const baseJid = jid ? `${jid.split('@')[0].split(':')[0]}@${jid.split('@')[1] || ''}` : '';
+  const normalizeJid = (value) => {
+    if (!value || typeof value !== 'string') return '';
+    const [left, domain] = value.toLowerCase().split('@');
+    if (!left || !domain) return '';
+    return `${left.split(':')[0]}@${domain}`;
+  };
+  const targetJids = new Set([jid].map(normalizeJid).filter(Boolean));
+  const targetNumber = normalizeNumber(number) || jidToNumber(jid);
   return participants.some((p) => {
     if (!p || !p.admin) return false;
-    if (jid && (p.id === jid || p.id === baseJid || p.lid === jid)) return true;
-    if (number) {
-      const pNum = jidToNumber(p.id) || jidToNumber(p.phoneNumber);
-      if (pNum === number) return true;
-    }
-    return false;
+    const identities = [p.id, p.lid, p.phoneNumber, p.jid]
+      .map(normalizeJid).filter(Boolean);
+    if (identities.some((value) => targetJids.has(value))) return true;
+    if (targetNumber && identities.some((value) => jidToNumber(value) === targetNumber)) return true;
+    const participantNumber = normalizeNumber(p.phoneNumber);
+    return Boolean(targetNumber && participantNumber === targetNumber);
   });
 }
 
