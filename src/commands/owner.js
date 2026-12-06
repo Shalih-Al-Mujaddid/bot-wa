@@ -25,11 +25,11 @@ module.exports = {
     desc: (p) => `Tambah aturan AI → ${p}adduy teks aturan`,
     async run({ args, reply }) {
       const rule = args.join(' ').trim();
-      if (!rule) return reply(`Format: ${config.prefix}adduy <aturan untuk AI>\\nContoh: ${config.prefix}adduy jawab dengan santai dan singkat.`);
+      if (!rule) return reply(`Format: ${config.prefix}adduy <aturan untuk AI>\nContoh: ${config.prefix}adduy jawab dengan santai dan singkat.`);
       const saved = db.addAiRule(rule);
       return reply(saved.updated
-        ? `✏️ Aturan AI yang sama berhasil diperbarui.\\nTotal aturan: ${saved.count}/30`
-        : `🧠 Aturan AI berhasil ditambahkan!\\nTotal aturan aktif: ${saved.count}/30`);
+        ? `✏️ Aturan AI yang sama berhasil diperbarui.\nTotal aturan: ${saved.count}/30`
+        : `🧠 Aturan AI berhasil ditambahkan!\nTotal aturan aktif: ${saved.count}/30`);
     },
   },
 
@@ -41,7 +41,7 @@ module.exports = {
       const n = Number(args[0]);
       const rule = args.slice(1).join(' ').trim();
       if (!Number.isInteger(n) || n < 1 || !rule) {
-        return reply(`Format: ${config.prefix}uyedit nomor aturan teks baru\\nLihat daftar: ${config.prefix}uylist`);
+        return reply(`Format: ${config.prefix}uyedit nomor aturan teks baru\nLihat daftar: ${config.prefix}uylist`);
       }
       return reply(db.updateAiRule(n, rule) ? '✏️ Aturan AI berhasil diperbarui.' : '❌ Nomor aturan tidak ditemukan atau teks kosong.');
     },
