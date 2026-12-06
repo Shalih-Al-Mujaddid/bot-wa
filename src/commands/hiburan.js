@@ -228,6 +228,79 @@ async function askAi(prompt) {
 }
 
 
+async function searchYouTubeVideos(query, limit = 5) {
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+  const html = (await requestBuffer(url, {
+    headers: {
+      'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+      'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
+    },
+  }, 20_000, 20 * 1024 * 1024)).toString('utf8');
+
+  const marker = 'var ytInitialData = ';
+  const start = html.indexOf(marker);
+  if (start < 0) throw new Error('Data hasil pencarian YouTube tidak ditemukan.');
+  const jsonStart = html.indexOf('{', start + marker.length);
+  if (jsonStart < 0) throw new Error('Format hasil pencarian YouTube berubah.');
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let jsonEnd = -1;
+  for (let i = jsonStart; i < html.length; i++) {
+    const ch = html[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) { jsonEnd = i + 1; break; }
+  }
+  if (jsonEnd < 0) throw new Error('Data pencarian YouTube tidak lengkap.');
+  const data = JSON.parse(html.slice(jsonStart, jsonEnd));
+  const found = [];
+  const seen = new Set();
+  const walk = (node) => {
+    if (!node || typeof node !== 'object' || found.length >= limit) return;
+    if (node.videoRenderer && node.videoRenderer.videoId) {
+      const v = node.videoRenderer;
+      const id = v.videoId;
+      if (!seen.has(id)) {
+        seen.add(id);
+        const title = v.title && (v.title.simpleText ||
+          (Array.isArray(v.title.runs) ? v.title.runs.map((r) => r.text || '').join('') : ''));
+        const artist = v.ownerText && (v.ownerText.simpleText ||
+          (Array.isArray(v.ownerText.runs) ? v.ownerText.runs.map((r) => r.text || '').join('') : ''));
+        const duration = v.lengthText && v.lengthText.simpleText || 'Durasi tidak tersedia';
+        if (title) found.push({ id, title, artist: artist || 'Kanal YouTube', duration, url: `https://www.youtube.com/watch?v=${id}` });
+      }
+      return;
+    }
+    for (const value of Object.values(node)) {
+      if (found.length >= limit) break;
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value && typeof value === 'object') walk(value);
+    }
+  };
+  walk(data);
+  return found;
+}
+
+async function findDownloadableAudiusTrack(video) {
+  const query = [video.title, video.artist].filter(Boolean).join(' ');
+  const url = `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&limit=10&only_downloadable=true`;
+  const data = await fetchJson(url, {}, 20_000);
+  const tracks = ((data && data.data) || []).filter((track) =>
+    track && (track.is_downloadable === true || track.isDownloadable === true));
+  if (!tracks.length) return null;
+  const title = String(video.title || '').toLowerCase().replace(/\\s+/g, ' ').trim();
+  return tracks.find((track) =>
+    String(track.title || '').toLowerCase().replace(/\\s+/g, ' ').trim() === title) || tracks[0];
+}
+
 
 const activeHeroGames = new Map();
 const HERO_QUESTIONS = [
@@ -385,46 +458,34 @@ module.exports = {
   play: {
     category: 'hiburan',
     owner: false,
-    desc: (p) => `Cari dan kirim audio → ${p}play judul lagu`,
+    desc: (p) => `Cari lagu di YouTube → ${p}play judul lagu`,
 
     async run({ sock, msg, jid, sender, args, pendingPlay, reply }) {
       const query = args.join(' ').trim();
       if (!query) return reply(`Format: ${config.prefix}play <judul lagu / artis>`);
 
       try {
-        const url =
-          `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&limit=5&only_downloadable=true`;
-        const data = await fetchJson(url, {}, 20_000);
-        const tracks = ((data && data.data) || [])
-          .filter((track) => track && (track.is_downloadable === true || track.isDownloadable === true))
-          .slice(0, 5);
-
-        if (!tracks.length) {
-          return reply(`❌ Lagu "${query}" tidak ditemukan atau tidak tersedia untuk diunduh di Audius.`);
+        const videos = await searchYouTubeVideos(query, 5);
+        if (!videos.length) {
+          return reply(`🔎 Pencarian YouTube untuk *${query}* belum memberikan hasil. Coba tambahkan nama penyanyi atau judul yang lebih lengkap.`);
         }
 
-        const key = `${jid}:${sender}`;
-        const lines = tracks.map((track, index) => {
-          const artist = track.user && (track.user.name || track.user.handle)
-            ? (track.user.name || track.user.handle)
-            : 'Artis tidak diketahui';
-          const seconds = Math.max(0, Math.floor(Number(track.duration) || 0));
-          const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-          return `${index + 1}. *${track.title || 'Tanpa judul'}*\n   Artis: ${artist}\n   Durasi: ${duration}`;
-        }).join('\n\n');
+        const lines = videos.map((video, index) =>
+          `${index + 1}. *${video.title}*\n   Kanal: ${video.artist}\n   Durasi: ${video.duration}\n   ${video.url}`
+        ).join('\n\n');
 
         const sent = await reply(
-          `🎵 *HASIL PENCARIAN AUDIUS*\n\n${lines}\n\nBalas pesan ini dengan angka *1–${tracks.length}* untuk mengirim audio MP3.\n\n_Pilihan berlaku selama 5 menit._`
+          `🎵 *HASIL PENCARIAN YOUTUBE*\n\n${lines}\n\nBalas pesan ini dengan angka *1–${videos.length}* untuk memilih lagu. Bot akan mengirim audio jika tersedia dari sumber yang mengizinkan unduhan.\n\n_Pilihan berlaku 5 menit._`
         );
 
-        pendingPlay.set(key, {
-          tracks,
+        pendingPlay.set(`${jid}:${sender}`, {
+          videos,
           messageId: sent && sent.key && sent.key.id,
           expiresAt: Date.now() + 5 * 60_000,
         });
       } catch (e) {
-        log.error('Audius search error:', e && e.message);
-        return reply('❌ Gagal mencari lagu di Audius. Coba lagi sebentar.');
+        log.error('YouTube search error:', e && e.message);
+        return reply('⚠️ Pencarian lagu sedang mengalami gangguan. Coba ulang beberapa saat lagi.');
       }
     },
 
@@ -438,47 +499,37 @@ module.exports = {
         return false;
       }
 
-      const quotedId = msg.message &&
+      const contextInfo = msg.message &&
         msg.message.extendedTextMessage &&
-        msg.message.extendedTextMessage.contextInfo &&
-        msg.message.extendedTextMessage.contextInfo.stanzaId;
-      const text = msg.message &&
-        msg.message.extendedTextMessage &&
+        msg.message.extendedTextMessage.contextInfo;
+      const quotedId = contextInfo && contextInfo.stanzaId;
+      const text = msg.message && msg.message.extendedTextMessage &&
         msg.message.extendedTextMessage.text
-        ? msg.message.extendedTextMessage.text.trim()
-        : '';
+        ? msg.message.extendedTextMessage.text.trim() : '';
 
-      if (!quotedId || quotedId !== pending.messageId || !/^[1-5]$/.test(text)) {
-        return false;
-      }
-
+      if (!quotedId || quotedId !== pending.messageId || !/^[1-5]$/.test(text)) return false;
       const number = Number(text);
-      if (number < 1 || number > pending.tracks.length) return false;
+      if (number < 1 || number > pending.videos.length) return false;
 
       pendingPlay.delete(key);
-      const track = pending.tracks[number - 1];
-
-      if (!(track.is_downloadable === true || track.isDownloadable === true)) {
-        await reply('❌ Lagu ini tidak tersedia untuk diunduh.');
-        return true;
-      }
+      const video = pending.videos[number - 1];
 
       try {
-        await reply(`⏳ Sedang mengambil audio *${track.title || 'lagu'}*...`);
-
-        const audioUrl =
-          `https://api.audius.co/v1/tracks/${encodeURIComponent(track.id)}/download`;
-        const audio = await fetchBuffer(audioUrl, 60_000, 30 * 1024 * 1024);
-
-        if (!audio || audio.length < 1_000) {
-          throw new Error('File audio kosong atau tidak valid');
+        await reply(`⏳ Memproses pilihan *${video.title}* dari YouTube...`);
+        const track = await findDownloadableAudiusTrack(video);
+        if (!track) {
+          await reply(
+            `🎧 Audio unduhan resmi untuk pilihan ini belum tersedia di katalog musik yang terhubung.\n\nKamu tetap bisa mendengarkan lagu melalui YouTube:\n${video.url}`
+          );
+          return true;
         }
 
-        const fileName = String(track.title || 'audio')
-          .replace(/[^\w\s-]/g, '')
-          .trim()
-          .slice(0, 80) || 'audio';
+        const audioUrl = `https://api.audius.co/v1/tracks/${encodeURIComponent(track.id)}/download`;
+        const audio = await fetchBuffer(audioUrl, 60_000, 30 * 1024 * 1024);
+        if (!audio || audio.length < 1_000) throw new Error('File audio kosong atau tidak valid');
 
+        const fileName = String(track.title || video.title || 'audio')
+          .replace(/[^\w\s-]/g, '').trim().slice(0, 80) || 'audio';
         await sock.sendMessage(jid, {
           audio,
           mimetype: 'audio/mpeg',
@@ -486,10 +537,9 @@ module.exports = {
           ptt: false,
         }, { quoted: msg });
       } catch (e) {
-        log.error('Audius download error:', e && e.message);
-        await reply('❌ Gagal mengirim audio. Lagu mungkin tidak dapat diunduh saat ini.');
+        log.error('Play selection error:', e && e.message);
+        await reply(`⚠️ Audio *${video.title}* belum berhasil dikirim. Ini tautan lagunya agar tetap bisa diputar:\n${video.url}`);
       }
-
       return true;
     },
   },
