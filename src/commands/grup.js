@@ -99,13 +99,13 @@ module.exports = {
 
   kick: {
     category: 'grup',
-    owner: true,
+    owner: false,
     group: true,
     admin: true,
     botAdmin: true,
     desc: (p) => `Keluarkan anggota → ${p}kick @user`,
-    async run({ sock, msg, jid, args, reply }) {
-      const targets = getTargetJids(msg, args);
+    async run({ sock, msg, jid, args, reply, groupMeta }) {
+      const targets = getTargetJids(msg, args, groupMeta && groupMeta.participants);
       if (!targets.length) return reply(`Format: ${config.prefix}kick @user (atau reply pesan target)`);
       const botNum = jidToNumber(sock.user && sock.user.id);
       const filtered = targets.filter((t) => {
