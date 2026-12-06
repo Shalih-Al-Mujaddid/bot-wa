@@ -283,7 +283,7 @@ async function start() {
   sock.ev.on('connection.update', async (u) => {
     const { connection, lastDisconnect, qr } = u;
 
-    if (qr) {
+    if (qr && !config.pairingNumber) {
       runtime.qr = qr;
       log.info('Scan QR berikut: WhatsApp > Perangkat tertaut > Tautkan perangkat');
       qrcode.generate(qr, { small: true });
@@ -333,6 +333,20 @@ async function start() {
       setTimeout(() => start().catch((e) => { log.error('Gagal start ulang:', e); process.exit(1); }), delay);
     }
   });
+
+  // Gunakan pairing code jika nomor bot diatur dan sesi belum tertaut.
+  if (config.pairingNumber && !state.creds.registered) {
+    setTimeout(async () => {
+      try {
+        const code = await sock.requestPairingCode(config.pairingNumber);
+        runtime.pairingCode = code;
+        log.info(`🔗 KODE TAUTAN WHATSAPP: ${code}`);
+        log.info('Buka WhatsApp > Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon.');
+      } catch (e) {
+        log.error('Gagal membuat kode tautan WhatsApp:', e && e.message);
+      }
+    }, 1500);
+  }
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return;
