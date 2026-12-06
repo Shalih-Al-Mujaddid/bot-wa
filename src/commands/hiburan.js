@@ -571,14 +571,14 @@ module.exports = {
       if (game.timer.unref) game.timer.unref();
       activeHeroGames.set(jid, game);
       const sentQuestion = await reply(
-        `🎮 *TEBAK HERO MOBILE LEGENDS!*\\n\\n` +
-        `❓ Siapakah hero ini?\\n\\n` +
-        `🛡️ Role: *${hero.role}*\\n` +
-        `🗺️ Lane: *${hero.lane}*\\n` +
-        `💡 Petunjuk: ${hero.clue}\\n\\n` +
-        `⏳ Waktu: *30 detik*\\n` +
-        `🏆 Jawaban benar: *+10 poin*\\n\\n` +
-        `Balas pesan soal ini dengan nama heronya untuk menjawab!\\nKetik *.nyerah* dengan me-reply pesan soal untuk menyerah.`
+        `🎮 *TEBAK HERO MOBILE LEGENDS!*\n\n` +
+        `❓ Siapakah hero ini?\n\n` +
+        `🛡️ Role: *${hero.role}*\n` +
+        `🗺️ Lane: *${hero.lane}*\n` +
+        `💡 Petunjuk: ${hero.clue}\n\n` +
+        `⏳ Waktu: *30 detik*\n` +
+        `🏆 Jawaban benar: *+10 poin*\n\n` +
+        `Balas pesan soal ini dengan nama heronya untuk menjawab!\nKetik *.nyerah* dengan me-reply pesan soal untuk menyerah.`
       );
       game.promptMessageId = sentQuestion && sentQuestion.key && sentQuestion.key.id;
       return sentQuestion;
@@ -624,14 +624,20 @@ module.exports = {
   nyerah: {
     category: 'hiburan',
     owner: false,
-    desc: 'Menyerah pada ronde tebak hero',
-    async run({ jid, isGroup, reply }) {
+    desc: 'Menyerah pada ronde tebak hero (reply soal)',
+    async run({ msg, jid, isGroup, reply }) {
       if (!isGroup) return reply('Perintah ini hanya bisa digunakan di grup.');
       const game = activeHeroGames.get(jid);
       if (!game) return reply('Tidak ada ronde tebak hero yang sedang berjalan.');
+      const contextInfo = msg.message && msg.message.extendedTextMessage &&
+        msg.message.extendedTextMessage.contextInfo;
+      const quotedId = contextInfo && contextInfo.stanzaId;
+      if (!quotedId || !game.promptMessageId || quotedId !== game.promptMessageId) {
+        return reply('Balas pesan soal *tebak hero* yang sedang aktif dengan perintah *.nyerah* ya.');
+      }
       activeHeroGames.delete(jid);
       if (game.timer) clearTimeout(game.timer);
-      return reply(`🏳️ Ronde selesai! Jawabannya adalah *${game.hero.name.trim()}*.\nKetik *.tebakhero* untuk bermain lagi.`);
+      return reply(`🏳️ Ronde selesai! Jawabannya adalah *${game.hero.name.trim()}*.\\nKetik *.tebakhero* untuk bermain lagi.`);
     },
   },
 
