@@ -356,7 +356,7 @@ const HERO_QUESTIONS = [
   { name: 'Kagura', aliases: ['kagura'], role: 'Mage', lane: 'Mid Lane', clue: 'Sebuah benda yang tampak biasa menjadi pusat dari hampir semua gerakannya.' },
   { name: 'Dyrroth', aliases: ['dyrroth'], role: 'Fighter', lane: 'EXP Lane', clue: 'Darah keturunannya membuatnya berada di antara dua dunia yang bertentangan.' },
   { name: 'Balmond', aliases: ['balmond'], role: 'Fighter', lane: 'Jungler/EXP Lane', clue: 'Ia tak perlu banyak trik; terus berada di tengah keributan adalah keahliannya.' },
-  { name: 'Lancelot', aliases: ['lancelot'], role: 'Assassin', lane: 'Jungler', clue: 'Gerakannya sulit dihentikan ketika ia menemukan jalur untuk terus maju.' },,
+  { name: 'Lancelot', aliases: ['lancelot'], role: 'Assassin', lane: 'Jungler', clue: 'Gerakannya sulit dihentikan ketika ia menemukan jalur untuk terus maju.' },
   { name: 'Aamon', aliases: ['Aamon'], role: 'Assassin', lane: 'Jungle', clue: 'Gaya bertarungnya berkaitan dengan chase dan magic damage; kenali kemampuan bernama "Soul Shards".' },
   { name: 'Akai', aliases: ['Akai'], role: 'Tank', lane: 'Roam', clue: 'Gaya bertarungnya berkaitan dengan guard dan crowd control; kenali kemampuan bernama "Headbutt".' },
   { name: 'Aldous', aliases: ['Aldous'], role: 'Fighter', lane: 'Exp Lane', clue: 'Gaya bertarungnya berkaitan dengan burst dan support; kenali kemampuan bernama "Contract: Soul Steal".' },
