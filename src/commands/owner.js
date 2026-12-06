@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const config = require('../config');
 const db = require('../db');
-const { normalizeNumber, sanitizeLabel, formatTime, jidToNumber, sleep } = require('../utils');
+const { normalizeNumber, sanitizeLabel, formatTime, jidToNumber, sleep, getTargetJids } = require('../utils');
 
 const PAGE_SIZE = 30;
 
@@ -65,6 +65,28 @@ module.exports = {
     async run({ reply }) {
       db.clearAiRules();
       return reply('🧹 Semua aturan tambahan AI berhasil dihapus.');
+    },
+  },
+
+
+  addpoint: {
+    category: 'owner',
+    owner: true,
+    desc: (p) => `Tambah poin game member → ${p}addpoint @member jumlah`,
+    async run({ msg, jid, isGroup, args, reply }) {
+      if (!isGroup) return reply('Perintah ini hanya bisa digunakan di grup karena poin dihitung per grup.');
+      const amount = Number(args[args.length - 1]);
+      if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1000000) {
+        return reply(`Format: ${config.prefix}addpoint @member jumlah\nContoh: ${config.prefix}addpoint @member 100`);
+      }
+      const targets = getTargetJids(msg, args.slice(0, -1));
+      if (targets.length !== 1) return reply(`Tag atau reply satu member.\nFormat: ${config.prefix}addpoint @member jumlah`);
+      const target = targets[0];
+      const number = jidToNumber(target);
+      if (!number) return reply('❌ Nomor member tidak terbaca.');
+      const name = (msg.pushName || '').trim().slice(0, 60);
+      const score = db.adjustGamePoints(jid, number, '', amount);
+      return reply(`👑 Owner menambahkan *+${amount} poin* untuk @${number}.\n⭐ Total poin sekarang: *${score.points}*\n🏆 Menang: *${score.wins} ronde*.`, { mentions: [target] });
     },
   },
 
