@@ -84,9 +84,8 @@ module.exports = {
       const target = targets[0];
       const number = jidToNumber(target);
       if (!number) return reply('❌ Nomor member tidak terbaca.');
-      const name = (msg.pushName || '').trim().slice(0, 60);
       const score = db.adjustGamePoints(jid, number, '', amount);
-      return reply(`👑 Owner menambahkan *+${amount} poin* untuk @${number}.\n⭐ Total poin sekarang: *${score.points}*\n🏆 Menang: *${score.wins} ronde*.`, { mentions: [target] });
+      return reply(`👑 Owner menambahkan *+${amount} poin* untuk ${number}.\n⭐ Total poin sekarang: *${score.points}*\n🏆 Menang: *${score.wins} ronde*.`);
     },
   },
 
