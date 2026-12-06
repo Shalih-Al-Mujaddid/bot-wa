@@ -123,7 +123,7 @@ module.exports = {
 
   mute: {
     category: 'grup',
-    owner: false,
+    owner: true,
     group: true,
     admin: true,
     botAdmin: true,
@@ -160,7 +160,7 @@ module.exports = {
 
   unmute: {
     category: 'grup',
-    owner: false,
+    owner: true,
     group: true,
     admin: true,
     desc: (p) => `Buka mute anggota → ${p}unmute @user`,
