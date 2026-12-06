@@ -27,6 +27,15 @@ CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS game_points (
+  group_jid  TEXT NOT NULL,
+  number     TEXT NOT NULL,
+  name       TEXT NOT NULL DEFAULT '',
+  points     INTEGER NOT NULL DEFAULT 0,
+  wins       INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (group_jid, number)
+);
 CREATE TABLE IF NOT EXISTS group_settings (
   jid        TEXT PRIMARY KEY,
   antilink   INTEGER NOT NULL DEFAULT 0,
@@ -45,6 +54,15 @@ const q = {
   getSet: db.prepare('SELECT value FROM settings WHERE key = ?'),
   setSet: db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
   getGrp: db.prepare('SELECT antilink, welcome FROM group_settings WHERE jid = ?'),
+  addGamePoints: db.prepare(`INSERT INTO game_points (group_jid, number, name, points, wins, updated_at)
+    VALUES (?, ?, ?, ?, 1, datetime('now'))
+    ON CONFLICT(group_jid, number) DO UPDATE SET
+      name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE game_points.name END,
+      points = game_points.points + excluded.points,
+      wins = game_points.wins + 1,
+      updated_at = datetime('now')`),
+  getGameScore: db.prepare('SELECT group_jid, number, name, points, wins FROM game_points WHERE group_jid = ? AND number = ?'),
+  topGameScores: db.prepare('SELECT number, name, points, wins FROM game_points WHERE group_jid = ? ORDER BY points DESC, wins DESC, name COLLATE NOCASE ASC LIMIT ?'),
   setGrp: db.prepare(`INSERT INTO group_settings (jid, antilink, welcome, updated_at)
     VALUES (?, ?, ?, datetime('now'))
     ON CONFLICT(jid) DO UPDATE SET antilink = excluded.antilink, welcome = excluded.welcome, updated_at = datetime('now')`),
@@ -104,6 +122,14 @@ module.exports = {
     return true;
   },
   clearAiRules: () => { q.setSet.run('ai_owner_rules', '[]'); },
+  addGamePoints: (jid, number, name, points = 10) => {
+    q.addGamePoints.run(String(jid), String(number), String(name || ''), Math.max(0, Number(points) || 0));
+    return q.getGameScore.get(String(jid), String(number));
+  },
+  getGameScore: (jid, number) => q.getGameScore.get(String(jid), String(number)) || {
+    group_jid: String(jid), number: String(number), name: '', points: 0, wins: 0,
+  },
+  getGameLeaderboard: (jid, limit = 10) => q.topGameScores.all(String(jid), Math.max(1, Math.min(50, Number(limit) || 10))),
   getGroupSettings: (jid) => {
     const row = q.getGrp.get(String(jid));
     return row ? { antilink: !!row.antilink, welcome: !!row.welcome } : { antilink: false, welcome: false };
