@@ -140,7 +140,7 @@ module.exports = {
   },
   deductGamePoints: (jid, number, name, points = 5) => {
     const amount = Math.max(0, Number(points) || 0);
-    q.deductGamePoints.run(String(jid), String(number), String(name || ''), amount, amount);
+    q.deductGamePoints.run(String(jid), String(number), String(name || ''), amount);
     return q.getGameScore.get(String(jid), String(number));
   },
   adjustGamePoints: (jid, number, name, points) => {
