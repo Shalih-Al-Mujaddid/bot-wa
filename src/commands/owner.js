@@ -8,6 +8,52 @@ const { normalizeNumber, sanitizeLabel, formatTime, jidToNumber, sleep } = requi
 const PAGE_SIZE = 30;
 
 module.exports = {
+  uylist: {
+    category: 'owner',
+    owner: true,
+    desc: 'Lihat aturan AI dari owner',
+    async run({ reply }) {
+      const rules = db.getAiRules();
+      if (!rules.length) return reply('📭 Belum ada masukan uy: yang tersimpan.');
+      return reply('🧠 *Aturan AI dari owner*\n\n' + rules.map((r, i) => `${i + 1}. ${r}`).join('\n\n') + `\n\nHapus: ${config.prefix}uyhapus nomor`);
+    },
+  },
+
+  uyedit: {
+    category: 'owner',
+    owner: true,
+    desc: (p) => `Edit aturan AI → ${p}uyedit nomor aturan teks baru`,
+    async run({ args, reply }) {
+      const n = Number(args[0]);
+      const rule = args.slice(1).join(' ').trim();
+      if (!Number.isInteger(n) || n < 1 || !rule) {
+        return reply(`Format: ${config.prefix}uyedit nomor aturan teks baru\\nLihat daftar: ${config.prefix}uylist`);
+      }
+      return reply(db.updateAiRule(n, rule) ? '✏️ Aturan AI berhasil diperbarui.' : '❌ Nomor aturan tidak ditemukan atau teks kosong.');
+    },
+  },
+
+  uyhapus: {
+    category: 'owner',
+    owner: true,
+    desc: 'Hapus aturan AI berdasarkan nomor',
+    async run({ args, reply }) {
+      const n = Number(args[0]);
+      if (!Number.isInteger(n) || n < 1) return reply(`Format: ${config.prefix}uyhapus nomor\nLihat daftar: ${config.prefix}uylist`);
+      return reply(db.deleteAiRule(n) ? '🗑️ Aturan AI berhasil dihapus.' : '❌ Nomor aturan tidak ditemukan.');
+    },
+  },
+
+  uyreset: {
+    category: 'owner',
+    owner: true,
+    desc: 'Hapus semua aturan AI dari owner',
+    async run({ reply }) {
+      db.clearAiRules();
+      return reply('🧹 Semua aturan tambahan AI berhasil dihapus.');
+    },
+  },
+
   addakses: {
     category: 'owner',
     owner: true,
