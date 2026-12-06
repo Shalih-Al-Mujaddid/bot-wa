@@ -593,8 +593,8 @@ module.exports = {
       const guess = normalizeHeroAnswer(text);
       if (!game.hero.aliases.some((alias) => normalizeHeroAnswer(alias) === guess)) {
         const wrongName = (msg.pushName || '').trim().slice(0, 60);
+        const beforePenalty = db.getGameScore(jid, sender).points;
         const afterPenalty = db.deductGamePoints(jid, sender, wrongName, 5);
-        const beforePenalty = afterPenalty.points + 5;
         await sock.sendMessage(jid, {
           text: `❌ Jawaban belum tepat, @${sender.split('@')[0]}!\n⭐ Poin: ${beforePenalty} → *${afterPenalty.points}* (*-5 poin*)\n\nCoba tebak lagi sebelum waktunya habis!`,
           mentions: [sender],
