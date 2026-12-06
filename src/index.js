@@ -17,6 +17,7 @@ const config = require('./config');
 const db = require('./db');
 const { commands } = require('./commands');
 const { startAdminApi } = require('./adminApi');
+const ai = require('./ai');
 const { log, getSenderNumber, extractText, toNum, jidToNumber, isParticipantAdmin } = require('./utils');
 
 // Muat prefix tersimpan dari SQLite jika ada
@@ -74,6 +75,32 @@ async function onMessage(sock, msg) {
 
   const text = extractText(msg).trim();
   const isGroup = jid.endsWith('@g.us');
+  const sender = getSenderNumber(msg, sock);
+  if (!sender) { log.warn('Pengirim tidak dapat diverifikasi -> ditolak'); return; }
+  const isOwner = config.owners.includes(sender);
+  const isWhitelisted = isOwner || db.hasAccess(sender);
+  const reply = (t) => sock.sendMessage(jid, { text: t }, { quoted: msg });
+
+  // Masukan khusus owner untuk mengajari perilaku AI: uy: <aturan>
+  if (isOwner && /^uy\\s*:/i.test(text)) {
+    const rule = text.replace(/^uy\\s*:/i, '').trim();
+    if (isGroup) return reply('🔒 Kirim masukan uy: melalui chat pribadi dengan bot agar aturan owner tidak terlihat di grup.');
+    if (!rule) return reply('Format: uy: <masukan untuk AI>\\nContoh: uy: jawab dengan santai dan singkat.');
+    const saved = db.addAiRule(rule);
+    return reply(`🧠 Masukan owner berhasil disimpan!\\nAturan aktif: ${saved.count}/30\\nAI akan menerapkannya pada percakapan berikutnya.`);
+  }
+
+  // Pesan biasa diteruskan ke AI hanya untuk owner/whitelist; command tetap diproses di bawah.
+  if (!text.startsWith(config.prefix)) {
+    if (!text || !isWhitelisted || !config.ai.apiKey) return;
+    try {
+      const answer = await ai.ask({ text, jid, config, db });
+      return reply(answer);
+    } catch (e) {
+      log.warn('AI gagal menjawab:', e && e.message);
+      return reply('⚠️ AI sedang mengalami kendala. Coba lagi sebentar ya.');
+    }
+  }
   // --- PILIHAN AUDIO AUDIUS ---
   if (/^[1-5]$/.test(text) && msg.message &&
       msg.message.extendedTextMessage &&
@@ -122,19 +149,11 @@ async function onMessage(sock, msg) {
     }
   }
 
-  if (!text.startsWith(config.prefix)) return;
-
   const [rawName, ...args] = text.slice(config.prefix.length).trim().split(/\s+/);
   const name = (rawName || '').toLowerCase();
   if (!name) return;
 
   // --- GERBANG KEAMANAN ---
-  const sender = getSenderNumber(msg, sock);
-  if (!sender) { log.warn('Pengirim tidak dapat diverifikasi -> ditolak'); return; }
-
-  const isOwner = config.owners.includes(sender);
-  const isWhitelisted = isOwner || db.hasAccess(sender);
-  const reply = (t) => sock.sendMessage(jid, { text: t }, { quoted: msg });
 
   if (!isOwner && rateLimited(sender)) { log.warn(`Rate limit: ${sender}`); return; }
 
