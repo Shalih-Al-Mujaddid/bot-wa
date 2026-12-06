@@ -119,7 +119,7 @@ async function renderBratSticker(text, size = 'big') {
   const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">
     <rect width="512" height="512" fill="#ffffff"/>
     <text text-anchor="start" font-family="Arial Black, Impact, Arial, Helvetica, sans-serif" font-weight="900"
-      font-size="${fontSize}" fill="#000000" stroke="#000000" stroke-width="2.5"
+      font-size="${fontSize}" fill="#000000" stroke="#000000" stroke-width="6"
       stroke-linejoin="round" paint-order="stroke fill">${tspans}</text>
   </svg>`;
 
