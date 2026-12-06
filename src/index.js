@@ -90,7 +90,8 @@ async function onMessage(sock, msg) {
   const quotedSender = quotedParticipant ? String(quotedParticipant).split(':')[0].toLowerCase() : '';
   const isReplyToBot = Boolean(contextInfo && contextInfo.stanzaId && quotedSender && botJids.includes(quotedSender));
 
-  if (!isReplyToBot) return;
+  const isMenuCommand = text.toLowerCase() === `${config.prefix}menu`.toLowerCase();
+  if (!isReplyToBot && !isMenuCommand) return;
 
   // --- PILIHAN AUDIO AUDIUS ---
   if (/^[1-5]$/.test(text) && msg.message &&
