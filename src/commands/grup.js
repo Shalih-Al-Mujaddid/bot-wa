@@ -121,6 +121,64 @@ module.exports = {
     },
   },
 
+  mute: {
+    category: 'grup',
+    owner: false,
+    group: true,
+    admin: true,
+    botAdmin: true,
+    desc: (p) => `Bisukan anggota sementara → ${p}mute @user 10m`,
+    async run({ sock, msg, jid, args, reply, groupMeta }) {
+      const targets = getTargetJids(msg, args.slice(0, -1), groupMeta && groupMeta.participants);
+      if (targets.length !== 1) return reply(`Format: ${config.prefix}mute @user 10m (atau reply pesan target)`);
+      const duration = String(args[args.length - 1] || '').match(/^(\\d+)(m|h|d)$/i);
+      if (!duration) return reply('Durasi wajib diisi. Contoh: 10m, 1h, atau 1d (maksimal 24 jam).');
+      const amount = Number(duration[1]);
+      const unit = duration[2].toLowerCase();
+      const ms = amount * (unit === 'm' ? 60000 : unit === 'h' ? 3600000 : 86400000);
+      if (!Number.isSafeInteger(amount) || amount < 1 || ms > 86400000) {
+        return reply('Durasi mute minimal 1 menit dan maksimal 24 jam.');
+      }
+      const target = targets[0];
+      const participant = (groupMeta && groupMeta.participants || []).find((p) =>
+        p && [p.id, p.lid, p.phoneNumber, p.jid].some((v) => v && String(v).split('@')[0].split(':')[0] === String(target).split('@')[0].split(':')[0])
+      );
+      const number = jidToNumber(target) || jidToNumber(participant && participant.phoneNumber);
+      if (!number) return reply('❌ Nomor anggota tidak terbaca; mute dibatalkan.');
+      const botJids = [sock.user && sock.user.id, sock.user && sock.user.lid].filter(Boolean);
+      const isBot = botJids.some((v) => String(v).split('@')[0].split(':')[0] === String(target).split('@')[0].split(':')[0]);
+      const isAdmin = participant && (participant.admin === 'admin' || participant.admin === 'superadmin');
+      if (isBot || isAdmin || config.owners.includes(number)) {
+        return reply('⛔ Bot, owner, dan admin grup tidak bisa di-mute.');
+      }
+      const until = Date.now() + ms;
+      db.setGroupMute(jid, number, until);
+      const label = unit === 'm' ? 'menit' : unit === 'h' ? 'jam' : 'hari';
+      return reply(`🔇 Anggota @${number} berhasil di-mute selama *${amount} ${label}*. Pesannya akan dihapus otomatis sampai masa mute berakhir.`);
+    },
+  },
+
+  unmute: {
+    category: 'grup',
+    owner: false,
+    group: true,
+    admin: true,
+    desc: (p) => `Buka mute anggota → ${p}unmute @user`,
+    async run({ msg, jid, args, reply, groupMeta }) {
+      const targets = getTargetJids(msg, args, groupMeta && groupMeta.participants);
+      if (targets.length !== 1) return reply(`Format: ${config.prefix}unmute @user (atau reply pesan target)`);
+      const target = targets[0];
+      const participant = (groupMeta && groupMeta.participants || []).find((p) =>
+        p && [p.id, p.lid, p.phoneNumber, p.jid].some((v) => v && String(v).split('@')[0].split(':')[0] === String(target).split('@')[0].split(':')[0])
+      );
+      const number = jidToNumber(target) || jidToNumber(participant && participant.phoneNumber);
+      if (!number) return reply('❌ Nomor anggota tidak terbaca.');
+      return reply(db.clearGroupMute(jid, number)
+        ? `🔊 Mute @${number} berhasil dibuka.`
+        : 'ℹ️ Anggota tersebut tidak sedang di-mute.');
+    },
+  },
+
   promote: {
     category: 'grup',
     owner: false,
