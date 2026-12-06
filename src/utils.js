@@ -91,7 +91,7 @@ function formatTime(sqliteUtc, tz) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Ambil daftar JID target dari mention, reply/quoted, atau argumen nomor HP. */
-function getTargetJids(msg, args = []) {
+function getTargetJids(msg, args = [], participants = []) {
   const m = msg.message || {};
   const ctx =
     (m.extendedTextMessage && m.extendedTextMessage.contextInfo) ||
@@ -99,8 +99,21 @@ function getTargetJids(msg, args = []) {
     (m.videoMessage && m.videoMessage.contextInfo) ||
     {};
   const mentioned = Array.isArray(ctx.mentionedJid) ? ctx.mentionedJid : [];
-  if (mentioned.length > 0) return [...new Set(mentioned)];
-  if (ctx.participant) return [ctx.participant];
+  const resolveParticipant = (jid) => {
+    const raw = String(jid || '').toLowerCase();
+    const base = raw.split('@')[0].split(':')[0];
+    const participant = (Array.isArray(participants) ? participants : []).find((p) => {
+      if (!p) return false;
+      return [p.id, p.lid, p.phoneNumber, p.jid].some((value) => {
+        if (!value) return false;
+        const candidate = String(value).toLowerCase();
+        return candidate === raw || candidate.split('@')[0].split(':')[0] === base;
+      });
+    });
+    return participant && participant.id ? participant.id : jid;
+  };
+  if (mentioned.length > 0) return [...new Set(mentioned.map(resolveParticipant))];
+  if (ctx.participant) return [resolveParticipant(ctx.participant)];
   const targets = [];
   for (const a of args) {
     const n = normalizeNumber(a.replace(/^@/, ''));
