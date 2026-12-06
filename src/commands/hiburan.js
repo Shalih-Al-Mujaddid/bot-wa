@@ -549,14 +549,27 @@ module.exports = {
     category: 'hiburan',
     owner: false,
     desc: (p) => `Mulai tebak hero Mobile Legends → ${p}tebakhero`,
-    async run({ jid, isGroup, reply }) {
+    async run({ sock, jid, isGroup, reply }) {
       if (!isGroup) return reply('🎮 Fitur tebak hero hanya bisa dimainkan di grup WhatsApp.');
       const current = activeHeroGames.get(jid);
       if (current && Date.now() < current.expiresAt) {
         return reply('🎮 Masih ada ronde yang berjalan! Silakan tebak hero yang sedang ditampilkan atau ketik .nyerah.');
       }
       const hero = HERO_QUESTIONS[Math.floor(Math.random() * HERO_QUESTIONS.length)];
-      activeHeroGames.set(jid, { hero, expiresAt: Date.now() + 30_000 });
+      const game = { hero, expiresAt: Date.now() + 30_000, timer: null };
+      game.timer = setTimeout(async () => {
+        if (activeHeroGames.get(jid) !== game) return;
+        activeHeroGames.delete(jid);
+        try {
+          await sock.sendMessage(jid, {
+            text: `⏰ Waktu habis! Jawabannya adalah *${hero.name.trim()}*. Ketik *.tebakhero* untuk ronde baru.`,
+          });
+        } catch (e) {
+          log.warn('Tebak hero timeout gagal mengirim pesan:', e && e.message);
+        }
+      }, 30_000);
+      if (game.timer.unref) game.timer.unref();
+      activeHeroGames.set(jid, game);
       return reply(
         `🎮 *TEBAK HERO MOBILE LEGENDS!*\n\n` +
         `❓ Siapakah hero ini?\n\n` +
@@ -580,6 +593,7 @@ module.exports = {
       const guess = normalizeHeroAnswer(text);
       if (!game.hero.aliases.some((alias) => normalizeHeroAnswer(alias) === guess)) return false;
       activeHeroGames.delete(jid);
+      if (game.timer) clearTimeout(game.timer);
       const name = (msg.pushName || '').trim().slice(0, 60);
       const score = db.addGamePoints(jid, sender, name, 10);
       const mention = getHeroMention(msg, sender);
@@ -601,6 +615,7 @@ module.exports = {
       const game = activeHeroGames.get(jid);
       if (!game) return reply('Tidak ada ronde tebak hero yang sedang berjalan.');
       activeHeroGames.delete(jid);
+      if (game.timer) clearTimeout(game.timer);
       return reply(`🏳️ Ronde selesai! Jawabannya adalah *${game.hero.name.trim()}*.\nKetik *.tebakhero* untuk bermain lagi.`);
     },
   },
