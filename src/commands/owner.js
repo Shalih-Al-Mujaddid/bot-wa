@@ -73,17 +73,35 @@ module.exports = {
     category: 'owner',
     owner: true,
     desc: (p) => `Tambah poin game → ${p}addpoint [@member] jumlah`,
-    async run({ msg, jid, sender, isGroup, args, reply }) {
+    async run({ msg, jid, sender, isGroup, groupMeta, args, reply }) {
       if (!isGroup) return reply('Perintah ini hanya bisa digunakan di grup karena poin dihitung per grup.');
       const amount = Number(args[args.length - 1]);
       if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1000000) {
         return reply(`Format: ${config.prefix}addpoint [@member] jumlah\\nContoh: ${config.prefix}addpoint 200 atau ${config.prefix}addpoint @member 100`);
       }
-      const targets = getTargetJids(msg, args.slice(0, -1));
+      const targets = getTargetJids(msg, args.slice(0, -1), groupMeta && groupMeta.participants || []);
       if (targets.length > 1) return reply(`Tag atau reply maksimal satu member.\\nFormat: ${config.prefix}addpoint [@member] jumlah`);
-      const target = targets.length === 1 ? targets[0] : sender;
-      const number = jidToNumber(target);
-      if (!number) return reply('❌ Nomor penerima poin tidak terbaca.');
+
+      let number = sender; // sender sudah berupa nomor, bukan JID
+      if (targets.length === 1) {
+        const targetJid = targets[0];
+        number = jidToNumber(targetJid);
+        if (!number && groupMeta && Array.isArray(groupMeta.participants)) {
+          const base = String(targetJid).split('@')[0].split(':')[0];
+          const participant = groupMeta.participants.find((p) =>
+            p && [p.id, p.lid, p.phoneNumber, p.jid].some((v) =>
+              v && String(v).split('@')[0].split(':')[0] === base
+            )
+          );
+          number = jidToNumber(participant && (participant.phoneNumber || participant.id || participant.jid));
+          if (!number && participant && participant.phoneNumber) {
+            number = String(participant.phoneNumber).replace(/\D/g, '');
+          }
+        }
+      }
+      if (!number || !/^\d{8,15}$/.test(number)) {
+        return reply('❌ Nomor penerima poin tidak terbaca. Coba reply pesan member atau pastikan nomor WhatsApp-nya tersedia di data grup.');
+      }
       const score = db.adjustGamePoints(jid, number, '', amount);
       const self = targets.length === 0;
       return reply(`👑 Owner menambahkan *+${amount} poin* untuk ${self ? 'dirinya sendiri' : number}.\\n⭐ Total poin sekarang: *${score.points}*\\n🏆 Menang: *${score.wins} ronde*.`);
