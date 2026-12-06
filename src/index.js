@@ -81,6 +81,17 @@ async function onMessage(sock, msg) {
   const isWhitelisted = isOwner || db.hasAccess(sender);
   const reply = (t) => sock.sendMessage(jid, { text: t }, { quoted: msg });
 
+  // Bot hanya memproses pesan yang me-reply pesan milik bot sendiri.
+  const contextInfo = msg.message && msg.message.extendedTextMessage &&
+    msg.message.extendedTextMessage.contextInfo;
+  const quotedParticipant = contextInfo && contextInfo.participant;
+  const botJids = [sock.user && sock.user.id, sock.user && sock.user.lid]
+    .filter(Boolean).map((value) => String(value).split(':')[0].toLowerCase());
+  const quotedSender = quotedParticipant ? String(quotedParticipant).split(':')[0].toLowerCase() : '';
+  const isReplyToBot = Boolean(contextInfo && contextInfo.stanzaId && quotedSender && botJids.includes(quotedSender));
+
+  if (!isReplyToBot) return;
+
   // --- PILIHAN AUDIO AUDIUS ---
   if (/^[1-5]$/.test(text) && msg.message &&
       msg.message.extendedTextMessage &&
