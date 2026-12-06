@@ -36,6 +36,12 @@ CREATE TABLE IF NOT EXISTS game_points (
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (group_jid, number)
 );
+CREATE TABLE IF NOT EXISTS group_mutes (
+  group_jid TEXT NOT NULL,
+  number TEXT NOT NULL,
+  until_ms INTEGER NOT NULL,
+  PRIMARY KEY (group_jid, number)
+);
 CREATE TABLE IF NOT EXISTS group_settings (
   jid        TEXT PRIMARY KEY,
   antilink   INTEGER NOT NULL DEFAULT 0,
@@ -54,6 +60,10 @@ const q = {
   getSet: db.prepare('SELECT value FROM settings WHERE key = ?'),
   setSet: db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
   getGrp: db.prepare('SELECT antilink, welcome FROM group_settings WHERE jid = ?'),
+  getMute: db.prepare('SELECT until_ms FROM group_mutes WHERE group_jid = ? AND number = ?'),
+  setMute: db.prepare(`INSERT INTO group_mutes (group_jid, number, until_ms) VALUES (?, ?, ?)
+    ON CONFLICT(group_jid, number) DO UPDATE SET until_ms = excluded.until_ms`),
+  delMute: db.prepare('DELETE FROM group_mutes WHERE group_jid = ? AND number = ?'),
   addGamePoints: db.prepare(`INSERT INTO game_points (group_jid, number, name, points, wins, updated_at)
     VALUES (?, ?, ?, ?, 1, datetime('now'))
     ON CONFLICT(group_jid, number) DO UPDATE SET
@@ -153,6 +163,14 @@ module.exports = {
     group_jid: String(jid), number: String(number), name: '', points: 0, wins: 0,
   },
   getGameLeaderboard: (jid, limit = 10) => q.topGameScores.all(String(jid), Math.max(1, Math.min(50, Number(limit) || 10))),
+  setGroupMute: (jid, number, untilMs) => { q.setMute.run(String(jid), String(number), Number(untilMs)); },
+  getGroupMute: (jid, number) => {
+    const row = q.getMute.get(String(jid), String(number));
+    if (!row) return null;
+    if (row.until_ms <= Date.now()) { q.delMute.run(String(jid), String(number)); return null; }
+    return row.until_ms;
+  },
+  clearGroupMute: (jid, number) => q.delMute.run(String(jid), String(number)).changes > 0,
   getGroupSettings: (jid) => {
     const row = q.getGrp.get(String(jid));
     return row ? { antilink: !!row.antilink, welcome: !!row.welcome } : { antilink: false, welcome: false };
