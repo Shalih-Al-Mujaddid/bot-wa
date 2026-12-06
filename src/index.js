@@ -24,7 +24,7 @@ const { log, getSenderNumber, extractText, toNum, jidToNumber, isParticipantAdmi
 const savedPrefix = db.getSetting('prefix');
 if (savedPrefix) config.prefix = savedPrefix;
 
-const LINK_REGEX = /(?:https?:\/\/|www\.|chat\.whatsapp\.com\/)\S+/i;
+const LINK_REGEX = /(?:https?:\/\/|www\.|(?:chat\.)?whatsapp\.com(?:\/|\b)|wa\.me\/|t\.me\/|telegram\.me\/|(?:[a-z0-9-]+\.)+(?:com|net|org|id|co|io|me|app|gg|dev|xyz|site|online|store|info|biz)(?:[/:?#][^\s]*)?)/i;
 
 // ---------- Validasi konfigurasi ----------
 if (config.owners.length === 0) {
@@ -114,7 +114,8 @@ async function onMessage(sock, msg) {
 
 
   // --- ANTILINK GRUP ---
-  const linkCheckText = text.replace(/[\\u200B-\\u200D\\uFEFF]/g, '').replace(/\\s*(?:\\[\\.\\]|\\(\\.\\)|\\{dot\\})\\s*/gi, '.');\n  if (isGroup && !msg.key.fromMe && linkCheckText && LINK_REGEX.test(linkCheckText)) {
+  const linkCheckText = text.replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s*(?:\[.\]|\(\.\)|\{dot\})\s*/gi, '.');
+  if (isGroup && !msg.key.fromMe && linkCheckText && LINK_REGEX.test(linkCheckText)) {
     const gs = db.getGroupSettings(jid);
     if (gs.antilink) {
       try {
@@ -132,6 +133,9 @@ async function onMessage(sock, msg) {
             text: `🛡️ @${targetMention.split('@')[0].split(':')[0]}, tautan tidak diperbolehkan di grup ini!`,
             mentions: [targetMention],
           });
+          return;
+        } else if (!isSenderAdmin && !isBotOwner && !isBotAdmin) {
+          await reply('⚠️ Antilink aktif, tetapi bot belum menjadi admin grup sehingga tidak bisa menghapus tautan. Jadikan bot admin terlebih dahulu.');
           return;
         }
       } catch (e) {
