@@ -19,6 +19,20 @@ module.exports = {
     },
   },
 
+  adduy: {
+    category: 'owner',
+    owner: true,
+    desc: (p) => `Tambah aturan AI → ${p}adduy teks aturan`,
+    async run({ args, reply }) {
+      const rule = args.join(' ').trim();
+      if (!rule) return reply(`Format: ${config.prefix}adduy <aturan untuk AI>\\nContoh: ${config.prefix}adduy jawab dengan santai dan singkat.`);
+      const saved = db.addAiRule(rule);
+      return reply(saved.updated
+        ? `✏️ Aturan AI yang sama berhasil diperbarui.\\nTotal aturan: ${saved.count}/30`
+        : `🧠 Aturan AI berhasil ditambahkan!\\nTotal aturan aktif: ${saved.count}/30`);
+    },
+  },
+
   uyedit: {
     category: 'owner',
     owner: true,
