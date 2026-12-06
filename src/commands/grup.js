@@ -1,7 +1,20 @@
 'use strict';
 const config = require('../config');
 const db = require('../db');
-const { getTargetJids, jidToNumber } = require('../utils');
+const { getTargetJids, jidToNumber, normalizeNumber } = require('../utils');
+
+function participantPhoneNumber(participant, target) {
+  const values = [participant && participant.phoneNumber, participant && participant.id, participant && participant.jid, target];
+  for (const value of values) {
+    if (!value) continue;
+    const text = String(value).trim();
+    const fromJid = jidToNumber(text);
+    if (fromJid) return fromJid;
+    const fromPlain = normalizeNumber(text);
+    if (fromPlain) return fromPlain;
+  }
+  return null;
+}
 
 module.exports = {
   tagall: {
@@ -143,8 +156,10 @@ module.exports = {
       const participant = (groupMeta && groupMeta.participants || []).find((p) =>
         p && [p.id, p.lid, p.phoneNumber, p.jid].some((v) => v && String(v).split('@')[0].split(':')[0] === String(target).split('@')[0].split(':')[0])
       );
-      const number = jidToNumber(target) || jidToNumber(participant && participant.phoneNumber);
-      if (!number) return reply('❌ Nomor anggota tidak terbaca; mute dibatalkan.');
+      const number = participantPhoneNumber(participant, target);
+      if (!number) {
+        return reply('❌ Nomor WhatsApp anggota tidak tersedia di data grup. Coba reply pesan anggota tersebut, lalu jalankan .mute 1m.');
+      }
       const botJids = [sock.user && sock.user.id, sock.user && sock.user.lid].filter(Boolean);
       const isBot = botJids.some((v) => String(v).split('@')[0].split(':')[0] === String(target).split('@')[0].split(':')[0]);
       const isAdmin = participant && (participant.admin === 'admin' || participant.admin === 'superadmin');
@@ -171,8 +186,8 @@ module.exports = {
       const participant = (groupMeta && groupMeta.participants || []).find((p) =>
         p && [p.id, p.lid, p.phoneNumber, p.jid].some((v) => v && String(v).split('@')[0].split(':')[0] === String(target).split('@')[0].split(':')[0])
       );
-      const number = jidToNumber(target) || jidToNumber(participant && participant.phoneNumber);
-      if (!number) return reply('❌ Nomor anggota tidak terbaca.');
+      const number = participantPhoneNumber(participant, target);
+      if (!number) return reply('❌ Nomor WhatsApp anggota tidak tersedia di data grup. Coba reply pesan anggota tersebut.');
       return reply(db.clearGroupMute(jid, number)
         ? `🔊 Mute @${number} berhasil dibuka.`
         : 'ℹ️ Anggota tersebut tidak sedang di-mute.');
