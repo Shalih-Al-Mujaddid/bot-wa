@@ -591,7 +591,16 @@ module.exports = {
         return true;
       }
       const guess = normalizeHeroAnswer(text);
-      if (!game.hero.aliases.some((alias) => normalizeHeroAnswer(alias) === guess)) return false;
+      if (!game.hero.aliases.some((alias) => normalizeHeroAnswer(alias) === guess)) {
+        const wrongName = (msg.pushName || '').trim().slice(0, 60);
+        const afterPenalty = db.deductGamePoints(jid, sender, wrongName, 5);
+        const beforePenalty = afterPenalty.points + 5;
+        await sock.sendMessage(jid, {
+          text: `❌ Jawaban belum tepat, @${sender.split('@')[0]}!\n⭐ Poin: ${beforePenalty} → *${afterPenalty.points}* (*-5 poin*)\n\nCoba tebak lagi sebelum waktunya habis!`,
+          mentions: [sender],
+        }, { quoted: msg });
+        return true;
+      }
       activeHeroGames.delete(jid);
       if (game.timer) clearTimeout(game.timer);
       const name = (msg.pushName || '').trim().slice(0, 60);
