@@ -71,6 +71,31 @@ module.exports = {
     return row ? row.value : def;
   },
   setSetting: (k, v) => { q.setSet.run(String(k), String(v)); },
+  getAiRules: () => {
+    try {
+      const value = JSON.parse(q.getSet.get('ai_owner_rules')?.value || '[]');
+      return Array.isArray(value) ? value.filter((x) => typeof x === 'string') : [];
+    } catch { return []; }
+  },
+  addAiRule: (rule) => {
+    const rules = module.exports.getAiRules();
+    const clean = String(rule || '').trim().slice(0, 500);
+    if (!clean) return { added: false, count: rules.length };
+    const existing = rules.findIndex((x) => x.toLowerCase() === clean.toLowerCase());
+    if (existing >= 0) rules[existing] = clean;
+    else rules.push(clean);
+    while (rules.length > 30) rules.shift();
+    q.setSet.run('ai_owner_rules', JSON.stringify(rules));
+    return { added: true, count: rules.length, updated: existing >= 0 };
+  },
+  deleteAiRule: (index) => {
+    const rules = module.exports.getAiRules();
+    if (!Number.isInteger(index) || index < 1 || index > rules.length) return false;
+    rules.splice(index - 1, 1);
+    q.setSet.run('ai_owner_rules', JSON.stringify(rules));
+    return true;
+  },
+  clearAiRules: () => { q.setSet.run('ai_owner_rules', '[]'); },
   getGroupSettings: (jid) => {
     const row = q.getGrp.get(String(jid));
     return row ? { antilink: !!row.antilink, welcome: !!row.welcome } : { antilink: false, welcome: false };
