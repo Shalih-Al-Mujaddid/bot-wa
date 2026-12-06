@@ -82,25 +82,50 @@ function wrapText(text, maxCharsPerLine) {
   return lines;
 }
 
-async function renderBratSticker(text) {
+async function renderBratSticker(text, size = 'big') {
   const clean = text.trim().slice(0, 180);
-  const len = clean.length;
-  const fontSize = len <= 12 ? 78 : len <= 30 ? 58 : len <= 70 ? 44 : 34;
-  const maxChars = Math.max(8, Math.floor(430 / (fontSize * 0.56)));
-  const lines = wrapText(clean, maxChars).slice(0, 9);
-  const lineHeight = Math.round(fontSize * 1.18);
-  const startY = Math.max(70, Math.round((512 - lines.length * lineHeight) / 2 + fontSize * 0.85));
+  if (!clean) throw new Error('Teks stiker kosong');
 
+  const len = clean.length;
+  const big = size === 'big';
+  let fontSize = big
+    ? (len <= 8 ? 124 : len <= 16 ? 104 : len <= 28 ? 84 : len <= 50 ? 68 : 54)
+    : (len <= 8 ? 72 : len <= 16 ? 62 : len <= 28 ? 52 : len <= 50 ? 42 : 34);
+
+  let maxChars = Math.max(5, Math.floor(456 / (fontSize * 0.58)));
+  let lines = wrapText(clean, maxChars).slice(0, 8);
+  while (lines.length > 5 && fontSize > (big ? 42 : 28)) {
+    fontSize -= 4;
+    maxChars = Math.max(5, Math.floor(456 / (fontSize * 0.58)));
+    lines = wrapText(clean, maxChars).slice(0, 8);
+  }
+
+  const lineHeight = Math.round(fontSize * 1.08);
+  const blockHeight = lines.length * lineHeight;
+  const firstBaseline = Math.round((512 - blockHeight) / 2 + fontSize * 0.82);
   const tspans = lines
-    .map((ln, idx) => `<tspan x="40" y="${startY + idx * lineHeight}">${escapeXml(ln)}</tspan>`)
+    .map((line, index) => `<tspan x="256" y="${firstBaseline + index * lineHeight}">${escapeXml(line)}</tspan>`)
     .join('');
 
   const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">
     <rect width="512" height="512" fill="#ffffff"/>
-    <text font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="${fontSize}" fill="#000000">${tspans}</text>
+    <text text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900"
+      font-size="${fontSize}" fill="#000000">${tspans}</text>
   </svg>`;
 
-  return sharp(Buffer.from(svg)).webp({ quality: 90 }).toBuffer();
+  return sharp(Buffer.from(svg)).webp({ quality: 95 }).toBuffer();
+}
+
+async function sendBratSticker({ sock, msg, jid, args, reply, size }) {
+  const text = args.join(' ').trim();
+  if (!text) return reply(`Format: ${config.prefix}${size === 'big' ? 'bratb' : 'bratk'} <teks>`);
+  try {
+    const webp = await renderBratSticker(text, size);
+    await sock.sendMessage(jid, { sticker: webp }, { quoted: msg });
+  } catch (e) {
+    log.error('Brat sticker error:', e && e.message);
+    return reply('❌ Gagal membuat stiker Brat.');
+  }
 }
 
 function buildTextLayer(lines, startY, lineHeight, fontSize) {
@@ -374,18 +399,22 @@ module.exports = {
   brat: {
     category: 'hiburan',
     owner: false,
-    desc: (p) => `Buat stiker Brat → ${p}brat teks`,
-    async run({ sock, msg, jid, args, reply }) {
-      const text = args.join(' ').trim();
-      if (!text) return reply(`Format: ${config.prefix}brat <teks>`);
-      try {
-        const webp = await renderBratSticker(text);
-        await sock.sendMessage(jid, { sticker: webp }, { quoted: msg });
-      } catch (e) {
-        log.error('Brat error:', e && e.message);
-        return reply('❌ Gagal membuat stiker Brat.');
-      }
-    },
+    desc: (p) => `Buat stiker Brat huruf besar → ${p}brat teks`,
+    async run(ctx) { return sendBratSticker({ ...ctx, size: 'big' }); },
+  },
+
+  bratb: {
+    category: 'hiburan',
+    owner: false,
+    desc: (p) => `Buat stiker Brat huruf besar → ${p}bratb teks`,
+    async run(ctx) { return sendBratSticker({ ...ctx, size: 'big' }); },
+  },
+
+  bratk: {
+    category: 'hiburan',
+    owner: false,
+    desc: (p) => `Buat stiker Brat huruf kecil → ${p}bratk teks`,
+    async run(ctx) { return sendBratSticker({ ...ctx, size: 'small' }); },
   },
 
   quote: {
