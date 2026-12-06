@@ -142,7 +142,7 @@ async function onMessage(sock, msg) {
   if (!text.startsWith(config.prefix)) {
     if (!text || !isWhitelisted || !config.ai.apiKey) return;
     try {
-      const answer = await ai.ask({ text, jid, config, db });
+      const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db });
       return reply(answer);
     } catch (e) {
       log.warn('AI gagal menjawab:', e && e.message);
