@@ -200,6 +200,12 @@ async function onMessage(sock, msg) {
     log.warn(`Non-owner coba perintah owner: ${sender} -> ${name}`);
     return reply('⛔ Perintah ini khusus owner.');
   }
+  // Mode kunci global: hanya owner yang boleh memakai bot.
+  // Owner tetap bisa menjalankan .unlockbot untuk membuka akses kembali.
+  if (!isOwner && db.getSetting('bot_owner_only', '0') === '1') {
+    log.info(`BOT TERKUNCI: ${sender} mencoba ${config.prefix}${name}`);
+    return reply('🔒 Bot sedang dikunci oleh owner. Hanya owner yang dapat menggunakannya saat ini.');
+  }
   if (!isWhitelisted && cmd.category !== 'hiburan' && name !== 'menu') {
     log.info(`TERBATAS ${sender} -> ${config.prefix}${name}`);
     return reply(`⛔ Akses publik hanya untuk menu hiburan. Ketik ${config.prefix}menu`);
