@@ -1,8 +1,8 @@
 'use strict';
 
 const MAX_HISTORY = 12;
-const MAX_ATTEMPTS = 2;
-const RETRY_DELAYS = [900, 1800];
+const PRIMARY_TIMEOUT_MS = 9000;
+const BACKUP_TIMEOUT_MS = 10000;
 
 function getRules(db) {
   try {
@@ -11,70 +11,63 @@ function getRules(db) {
   } catch { return []; }
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function makeError(message, status = 0, retryable = false) {
+function makeError(message, status = 0) {
   const error = new Error(message);
   error.status = status;
-  error.retryable = retryable;
   return error;
 }
 
 function isRetryable(error) {
-  if (error.retryable !== undefined) return error.retryable;
-  if (!error.status) return true;
-  return [408, 425, 429, 500, 502, 503, 504].includes(error.status);
+  return !error.status || [408, 425, 429, 500, 502, 503, 504].includes(error.status);
 }
 
 function getProviders(config) {
-  const providers = [];
-  const primary = config.ai.provider || 'gemini';
-
-  if (primary === 'gemini' && config.ai.apiKey) {
-    providers.push({
-      name: 'Gemini',
-      type: 'gemini',
-      apiKey: config.ai.apiKey,
-      model: config.ai.model || 'gemini-3.5-flash-lite',
-    });
-  } else if (config.ai.apiKey) {
-    providers.push({
-      name: primary === 'openai' ? 'OpenAI utama' : 'AI utama',
-      type: 'openai-compatible',
-      apiKey: config.ai.apiKey,
-      baseUrl: config.ai.baseUrl || 'https://api.openai.com/v1',
-      model: config.ai.model || 'gpt-4o-mini',
-    });
-  }
-
-  if (config.ai.openaiApiKey) {
-    providers.push({
-      name: 'OpenAI cadangan',
-      type: 'openai-compatible',
-      apiKey: config.ai.openaiApiKey,
-      baseUrl: 'https://api.openai.com/v1',
-      model: config.ai.openaiModel || 'gpt-4o-mini',
-    });
-  }
-
-  if (config.ai.groqApiKey) {
-    providers.push({
-      name: 'Groq cadangan',
-      type: 'openai-compatible',
-      apiKey: config.ai.groqApiKey,
-      baseUrl: 'https://api.groq.com/openai/v1',
-      model: config.ai.groqModel || 'llama-3.3-70b-versatile',
-    });
-  }
-
-  return providers.filter((provider, index, all) =>
-    all.findIndex((item) => item.name === provider.name && item.apiKey === provider.apiKey) === index
-  );
+  const ai = config.ai || {};
+  const all = {
+    gemini: ai.apiKey ? {
+      name: 'Gemini', type: 'gemini', apiKey: ai.apiKey,
+      model: ai.model || 'gemini-2.5-flash',
+    } : null,
+    openai: ai.openaiApiKey ? {
+      name: 'OpenAI', type: 'openai-compatible', apiKey: ai.openaiApiKey,
+      baseUrl: 'https://api.openai.com/v1', model: ai.openaiModel || 'gpt-4o-mini',
+    } : null,
+    groq: ai.groqApiKey ? {
+      name: 'Groq', type: 'openai-compatible', apiKey: ai.groqApiKey,
+      baseUrl: 'https://api.groq.com/openai/v1', model: ai.groqModel || 'llama-3.3-70b-versatile',
+    } : null,
+    mistral: ai.mistralApiKey ? {
+      name: 'Mistral', type: 'openai-compatible', apiKey: ai.mistralApiKey,
+      baseUrl: ai.mistralBaseUrl || 'https://api.mistral.ai/v1', model: ai.mistralModel || 'mistral-small-latest',
+    } : null,
+    deepseek: ai.deepseekApiKey ? {
+      name: 'DeepSeek', type: 'openai-compatible', apiKey: ai.deepseekApiKey,
+      baseUrl: ai.deepseekBaseUrl || 'https://api.deepseek.com/v1', model: ai.deepseekModel || 'deepseek-chat',
+    } : null,
+    together: ai.togetherApiKey ? {
+      name: 'Together AI', type: 'openai-compatible', apiKey: ai.togetherApiKey,
+      baseUrl: ai.togetherBaseUrl || 'https://api.together.xyz/v1', model: ai.togetherModel || 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+    } : null,
+    cerebras: ai.cerebrasApiKey ? {
+      name: 'Cerebras', type: 'openai-compatible', apiKey: ai.cerebrasApiKey,
+      baseUrl: ai.cerebrasBaseUrl || 'https://api.cerebras.ai/v1', model: ai.cerebrasModel || 'llama-3.3-70b',
+    } : null,
+    openrouter: ai.openrouterApiKey ? {
+      name: 'OpenRouter', type: 'openai-compatible', apiKey: ai.openrouterApiKey,
+      baseUrl: ai.openrouterBaseUrl || 'https://openrouter.ai/api/v1', model: ai.openrouterModel || 'openai/gpt-4o-mini',
+    } : null,
+  };
+  const preferred = String(ai.provider || 'gemini').toLowerCase();
+  const order = [preferred, 'gemini', 'openai', 'groq', 'mistral', 'deepseek', 'together', 'cerebras', 'openrouter'];
+  const seen = new Set();
+  return order.map((key) => all[key]).filter((provider) => {
+    if (!provider || seen.has(provider.name)) return false;
+    seen.add(provider.name);
+    return true;
+  });
 }
 
-async function requestGemini(provider, system, history, userText) {
+async function requestGemini(provider, system, history, userText, signal) {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
     encodeURIComponent(provider.model) + ':generateContent?key=' + encodeURIComponent(provider.apiKey);
   const contents = [
@@ -84,31 +77,25 @@ async function requestGemini(provider, system, history, userText) {
     })),
     { role: 'user', parts: [{ text: userText }] },
   ];
-
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents,
-      generationConfig: { temperature: 0.7, maxOutputTokens: 900 },
+      generationConfig: { temperature: 0.7, maxOutputTokens: 700 },
     }),
-    signal: AbortSignal.timeout(30000),
+    signal,
   });
-
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const message = data.error && data.error.message || 'Gemini HTTP ' + response.status;
-    throw makeError(message, response.status, [408, 425, 429, 500, 502, 503, 504].includes(response.status));
-  }
-
+  if (!response.ok) throw makeError(data.error && data.error.message || 'Gemini HTTP ' + response.status, response.status);
   const answer = (data.candidates && data.candidates[0] && data.candidates[0].content &&
     data.candidates[0].content.parts || []).map((part) => part.text || '').join('').trim();
-  if (!answer) throw makeError('Gemini tidak menghasilkan jawaban', 502, true);
+  if (!answer) throw makeError('Gemini tidak menghasilkan jawaban', 502);
   return answer;
 }
 
-async function requestOpenAICompatible(provider, system, history, userText) {
+async function requestCompatible(provider, system, history, userText, signal) {
   const baseUrl = provider.baseUrl.replace(/\/$/, '');
   const messages = [
     { role: 'system', content: system },
@@ -118,33 +105,22 @@ async function requestOpenAICompatible(provider, system, history, userText) {
     })),
     { role: 'user', content: userText },
   ];
-
   const response = await fetch(baseUrl + '/chat/completions', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + provider.apiKey,
     },
-    body: JSON.stringify({
-      model: provider.model,
-      messages,
-      temperature: 0.7,
-      max_tokens: 900,
-    }),
-    signal: AbortSignal.timeout(30000),
+    body: JSON.stringify({ model: provider.model, messages, temperature: 0.7, max_tokens: 700 }),
+    signal,
   });
-
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const message = data.error && data.error.message || provider.name + ' HTTP ' + response.status;
-    throw makeError(message, response.status, [408, 425, 429, 500, 502, 503, 504].includes(response.status));
-  }
-
+  if (!response.ok) throw makeError(data.error && data.error.message || provider.name + ' HTTP ' + response.status, response.status);
   let answer = data.choices && data.choices[0] && data.choices[0].message &&
     data.choices[0].message.content || '';
   if (Array.isArray(answer)) answer = answer.map((part) => part.text || '').join('');
   answer = String(answer).trim();
-  if (!answer) throw makeError(provider.name + ' tidak menghasilkan jawaban', 502, true);
+  if (!answer) throw makeError(provider.name + ' tidak menghasilkan jawaban', 502);
   return answer;
 }
 
@@ -187,26 +163,55 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
     : [];
 
   const failures = [];
-  for (const provider of providers) {
-    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-      try {
-        const answer = provider.type === 'gemini'
-          ? await requestGemini(provider, system, history, contextBlock)
-          : await requestOpenAICompatible(provider, system, history, contextBlock);
+  const callProvider = async (provider, timeoutMs) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return provider.type === 'gemini'
+        ? await requestGemini(provider, system, history, contextBlock, controller.signal)
+        : await requestCompatible(provider, system, history, contextBlock, controller.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
-        if (typeof db.saveAiExchange === 'function') {
-          db.saveAiExchange(jid, text, answer, MAX_HISTORY);
-        }
-        return answer.slice(0, 4000);
-      } catch (error) {
-        failures.push(provider.name + ': ' + error.message);
-        if (attempt + 1 >= MAX_ATTEMPTS || !isRetryable(error)) break;
-        await sleep(RETRY_DELAYS[attempt] || 1800);
-      }
+  // Jalankan provider pilihan terlebih dahulu agar biaya dan latensi normal tetap rendah.
+  const primary = providers[0];
+  try {
+    const answer = await callProvider(primary, PRIMARY_TIMEOUT_MS);
+    if (typeof db.saveAiExchange === 'function') db.saveAiExchange(jid, text, answer, MAX_HISTORY);
+    return answer.slice(0, 4000);
+  } catch (error) {
+    failures.push(primary.name + ': ' + error.message);
+  }
+
+  // Jika provider utama gagal/lambat, pacu seluruh cadangan bersamaan.
+  // Begitu satu berhasil, batalkan permintaan lain agar tidak membuang waktu/quota.
+  const backups = providers.slice(1);
+  if (backups.length) {
+    const controllers = backups.map(() => new AbortController());
+    const tasks = backups.map((provider, index) => {
+      const controller = controllers[index];
+      const timer = setTimeout(() => controller.abort(), BACKUP_TIMEOUT_MS);
+      return callProvider(provider, BACKUP_TIMEOUT_MS).then((answer) => ({ answer, provider }))
+        .catch((error) => {
+          failures.push(provider.name + ': ' + error.message);
+          throw error;
+        }).finally(() => clearTimeout(timer));
+    });
+    try {
+      const winner = await Promise.any(tasks);
+      controllers.forEach((controller) => controller.abort());
+      if (typeof db.saveAiExchange === 'function') db.saveAiExchange(jid, text, winner.answer, MAX_HISTORY);
+      return winner.answer.slice(0, 4000);
+    } catch {
+      // Semua cadangan gagal; tidak menyimpan jawaban palsu ke riwayat.
+    } finally {
+      controllers.forEach((controller) => controller.abort());
     }
   }
 
-  throw new Error('Semua penyedia AI gagal. ' + failures.join(' | '));
+  throw new Error('Semua penyedia AI gagal: ' + failures.join(' | '));
 }
 
-module.exports = { ask, getRules };
+module.exports = { ask, getRules, getProviders };
