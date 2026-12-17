@@ -638,14 +638,19 @@ function normalizePersonName(value) {
     .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]/g, '');
 }
 
-function resolveAiGroupTarget(targetText, msg, participants, groupContext) {
+function resolveAiGroupTarget(targetText, msg, participants, groupContext, botJids = []) {
   const direct = getTargetJids(msg, [], participants);
-  const botJids = new Set();
+  const normalizedBotIds = new Set(botJids.filter(Boolean).map((v) => String(v).split('@')[0].split(':')[0]));
   if (direct.length) {
     const directJid = direct[0];
+    const directId = String(directJid).split('@')[0].split(':')[0];
+    if (normalizedBotIds.has(directId)) {
+      // Balasan ke pesan AI bukan target moderasi; lanjutkan pencarian berdasarkan nama.
+    } else {
     const participant = participants.find((p) => p && [p.id, p.lid, p.phoneNumber, p.jid]
       .some((v) => v && String(v).split('@')[0].split(':')[0] === String(directJid).split('@')[0].split(':')[0]));
     if (participant) return participant;
+    }
   }
 
   const wanted = normalizePersonName(targetText);
@@ -683,7 +688,7 @@ async function runOwnerAiAction({ prompt, sock, msg, jid, isOwner, isGroup, grou
   }
 
   const participants = groupMeta && groupMeta.participants || [];
-  const target = resolveAiGroupTarget(targetText, msg, participants, groupContext);
+  const target = resolveAiGroupTarget(targetText, msg, participants, groupContext, [sock.user && sock.user.id, sock.user && sock.user.lid]);
   if (!target) {
     await reply('Aku belum bisa memastikan orang yang dimaksud. Tag orangnya langsung atau gunakan nama yang pernah muncul di chat grup.');
     return true;
