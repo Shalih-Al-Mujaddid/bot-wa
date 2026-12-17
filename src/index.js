@@ -215,39 +215,47 @@ async function onMessage(sock, msg) {
     if (handled) return;
   }
 
-  // Pahami permintaan fitur dalam bahasa sehari-hari sebelum pesan masuk ke AI.
-  // Hanya intent yang jelas dan didukung command nyata yang dieksekusi.
+  // Pahami maksud pesan dengan model AI, bukan daftar frasa/regex yang kaku.
+  // Hanya command yang terdaftar yang boleh dipanggil; hak akses tetap diperiksa di sini.
   if (text && !text.startsWith(config.prefix)) {
-    const normalized = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[!?.,]+/g, ' ').replace(/\s+/g, ' ').trim();
-    let intent = null;
-    if (/\b(tampilkan|perlihatkan|kasih|berikan|buka|lihat)\b.*\b(menu|fitur|daftar perintah)\b|\b(menu|fitur)\b.*\b(lengkap|bot|apa saja)\b/.test(normalized)) intent = 'menu';
-    else if (/\b(cek|check|tes|test)\b.*\b(bot|koneksi|respon|respons|aktif)\b|\b(bot|kamu)\b.*\b(aktif|online|hidup)\b/.test(normalized)) intent = 'ping';
-    else if (/\b(info|informasi|status)\b.*\b(bot|sistem)\b|\b(bot|sistem)\b.*\b(info|informasi|status)\b/.test(normalized)) intent = 'info';
-    else if (/\b(jam|waktu|tanggal)\b.*\b(sekarang|hari ini)\b|\b(sekarang|hari ini)\b.*\b(jam|waktu|tanggal)\b/.test(normalized)) intent = 'tanggal';
-
-    const musicMatch = text.match(/^(?:tolong\s+)?(?:putar(?:kan)?|carikan|cari|mainkan|dengarkan|download(?:kan)?|play)\s+(?:(?:lagu|musik|audio)\s+)?(.+)$/i);
-    if (musicMatch && musicMatch[1].trim()) {
-      intent = 'play';
-      // Simpan judul lagu sebagai argumen tanpa mengubah pesan asli yang masuk ke AI.
-      msg._naturalIntentArgs = musicMatch[1].trim().split(/\s+/);
-    }
-
-    if (intent && commands[intent]) {
-      const cmd = commands[intent];
-      if (!isWhitelisted && cmd.category !== 'hiburan' && intent !== 'menu') {
-        return reply('Akses fitur ini terbatas. Kamu bisa melihat menu hiburan yang tersedia.');
+    const intent = await ai.classifyIntent({
+      text,
+      config,
+      commandNames: Object.keys(commands).filter((name) => !commands[name].hidden),
+    });
+    if (intent && intent.type === 'clarify') return reply(intent.question);
+    if (intent && intent.type === 'command') {
+      const name = intent.name;
+      const cmd = commands[name];
+      if (cmd) {
+        if (cmd.owner && !isOwner) return reply('⛔ Perintah ini khusus owner.');
+        if (!isWhitelisted && cmd.category !== 'hiburan' && name !== 'menu') {
+          return reply('⛔ Akses publik hanya untuk menu hiburan. Ketik ' + config.prefix + 'menu');
+        }
+        if (cmd.group && !isGroup) return reply('⛔ Perintah ini hanya bisa digunakan di dalam grup.');
+        if (!isOwner && rateLimited(sender)) return;
+        let groupMeta = null;
+        if (cmd.group) {
+          try { groupMeta = await sock.groupMetadata(jid); }
+          catch { return reply('Data grup belum bisa diambil. Coba lagi sebentar.'); }
+          if (cmd.admin && !isOwner &&
+              !isParticipantAdmin(groupMeta.participants, msg.key.participant, sender)) {
+            return reply('⛔ Perintah ini hanya untuk admin grup.');
+          }
+          if (cmd.botAdmin) {
+            const botAdmin =
+              isParticipantAdmin(groupMeta.participants, sock.user && sock.user.id, jidToNumber(sock.user && sock.user.id)) ||
+              isParticipantAdmin(groupMeta.participants, sock.user && sock.user.lid, '');
+            if (!botAdmin) return reply('⛔ Bot harus menjadi admin grup untuk menjalankan perintah ini.');
+          }
+        }
+        log.info('NATURAL INTENT ' + sender + ' -> ' + config.prefix + name);
+        return cmd.run({
+          sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta,
+          args: intent.args || [], reply, pendingPlay,
+          groupContext: isGroup ? (groupChatContext.get(jid) || []) : [],
+        });
       }
-      if (!isOwner && rateLimited(sender)) return;
-      let groupMeta = null;
-      if (cmd.group) {
-        try { groupMeta = await sock.groupMetadata(jid); }
-        catch { return reply('Data grup belum bisa diambil. Coba lagi sebentar.'); }
-      }
-      return cmd.run({
-        sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta,
-        args: msg._naturalIntentArgs || [], reply, pendingPlay,
-        groupContext: isGroup ? (groupChatContext.get(jid) || []) : [],
-      });
     }
   }
 
