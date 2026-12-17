@@ -60,11 +60,37 @@ function getProviders(config) {
   const preferred = String(ai.provider || 'gemini').toLowerCase();
   const order = [preferred, 'gemini', 'openai', 'groq', 'mistral', 'deepseek', 'together', 'cerebras', 'openrouter'];
   const seen = new Set();
-  return order.map((key) => all[key]).filter((provider) => {
-    if (!provider || seen.has(provider.name)) return false;
+  const providers = [];
+  // Tetap dukung konfigurasi lama AI_PROVIDER + AI_API_KEY.
+  if (preferred !== 'gemini' && ai.apiKey) {
+    const providerName = ['openai', 'groq', 'mistral', 'deepseek', 'together', 'cerebras', 'openrouter'].includes(preferred)
+      ? preferred : 'openai';
+    const defaults = {
+      openai: ['https://api.openai.com/v1', 'gpt-4o-mini'],
+      groq: ['https://api.groq.com/openai/v1', 'llama-3.3-70b-versatile'],
+      mistral: ['https://api.mistral.ai/v1', 'mistral-small-2603'],
+      deepseek: ['https://api.deepseek.com/v1', 'deepseek-flash'],
+      together: ['https://api.together.xyz/v1', 'meta-llama/Llama-3.3-70B-Instruct-Turbo'],
+      cerebras: ['https://api.cerebras.ai/v1', 'llama-3.3-70b'],
+      openrouter: ['https://openrouter.ai/api/v1', 'openrouter/auto'],
+    };
+    const [baseUrl, model] = defaults[providerName];
+    providers.push({
+      name: providerName === 'openai' ? 'OpenAI utama' : providerName + ' utama',
+      type: 'openai-compatible',
+      apiKey: ai.apiKey,
+      baseUrl: ai.baseUrl || baseUrl,
+      model: ai.model || model,
+    });
+  }
+  for (const key of order) {
+    const provider = all[key];
+    if (!provider || seen.has(provider.name) ||
+        providers.some((item) => item.apiKey === provider.apiKey && item.name.toLowerCase().startsWith(key))) continue;
     seen.add(provider.name);
-    return true;
-  });
+    providers.push(provider);
+  }
+  return providers;
 }
 
 async function requestGemini(provider, system, history, userText, signal) {
