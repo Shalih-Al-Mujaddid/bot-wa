@@ -18,7 +18,7 @@ const db = require('./db');
 const { commands } = require('./commands');
 const { startAdminApi } = require('./adminApi');
 const ai = require('./ai');
-const { log, getSenderNumber, extractText, toNum, jidToNumber, isParticipantAdmin } = require('./utils');
+const { log, getSenderNumber, extractText, getMessageContextInfo, toNum, jidToNumber, isParticipantAdmin } = require('./utils');
 
 // Muat prefix tersimpan dari SQLite jika ada
 const savedPrefix = db.getSetting('prefix');
@@ -97,15 +97,15 @@ async function onMessage(sock, msg) {
   const reply = (t) => sock.sendMessage(jid, { text: t }, { quoted: msg });
 
   // Bot hanya memproses pesan yang me-reply pesan milik bot sendiri.
-  const contextInfo = msg.message && msg.message.extendedTextMessage &&
-    msg.message.extendedTextMessage.contextInfo;
+  const contextInfo = getMessageContextInfo(msg);
   const quotedParticipant = contextInfo && contextInfo.participant;
+  const normalizeJid = (value) => String(value || '').toLowerCase().replace(/:\\d+(?=@)/, '');
   const botJids = [sock.user && sock.user.id, sock.user && sock.user.lid]
-    .filter(Boolean).map((value) => String(value).split(':')[0].toLowerCase());
-  const quotedSender = quotedParticipant ? String(quotedParticipant).split(':')[0].toLowerCase() : '';
+    .filter(Boolean).map(normalizeJid);
+  const quotedSender = normalizeJid(quotedParticipant);
   const isReplyToBot = Boolean(contextInfo && contextInfo.stanzaId && quotedSender && botJids.includes(quotedSender));
   const mentionedJids = (contextInfo && Array.isArray(contextInfo.mentionedJid) ? contextInfo.mentionedJid : [])
-    .map((value) => String(value).split(':')[0].toLowerCase());
+    .map(normalizeJid);
   const isMentionedBot = botJids.some((botJid) => mentionedJids.includes(botJid));
 
   // Di grup, AI publik hanya merespons jika bot di-mention atau pesan me-reply bot.
