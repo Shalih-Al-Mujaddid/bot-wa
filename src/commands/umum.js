@@ -15,8 +15,17 @@ function buildMenu(commands, isOwner, isWhitelisted = true) {
   const groups = { umum: [], grup: [], hiburan: [], owner: [] };
   const isPublic = !isOwner && !isWhitelisted;
 
+  const importantCommands = {
+    umum: ['menu', 'ping', 'info'],
+    grup: ['kick', 'mute', 'unmute'],
+    hiburan: ['ai', 'play', 'tebakhero'],
+    owner: ['addakses', 'delakses', 'listakses', 'logakses'],
+  };
+
   for (const [name, cmd] of Object.entries(commands)) {
     if (cmd.hidden) continue;
+    const catName = cmd.category && groups[cmd.category] ? cmd.category : 'umum';
+    if (!importantCommands[catName].includes(name)) continue;
     if (cmd.owner && !isOwner) continue;
     const cat = cmd.category && groups[cmd.category] ? cmd.category : 'umum';
     if (isPublic && cat !== 'hiburan') continue;
