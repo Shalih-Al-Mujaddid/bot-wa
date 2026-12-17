@@ -33,6 +33,40 @@ module.exports = {
     },
   },
 
+  tagalat: {
+    category: 'grup',
+    owner: false,
+    group: true,
+    admin: true,
+    desc: (p) => `Mention khusus admin grup → ${p}tagalat [pesan]`,
+    async run({ sock, jid, args, groupMeta, reply }) {
+      const participants = (groupMeta && groupMeta.participants) || [];
+      const admins = participants.filter((p) => p && (p.admin === 'admin' || p.admin === 'superadmin'));
+      if (!admins.length) return reply('Tidak ada admin grup yang ditemukan.');
+      const mentions = admins.map((p) => p.id).filter(Boolean);
+      const header = args.length ? args.join(' ') : '📢 *Tag Admin*';
+      const body = mentions.map((m) => `@${m.split('@')[0].split(':')[0]}`).join(' ');
+      await sock.sendMessage(jid, { text: `${header}\n\n${body}`, mentions });
+    },
+  },
+
+  tagmem: {
+    category: 'grup',
+    owner: false,
+    group: true,
+    admin: true,
+    desc: (p) => `Mention khusus member grup → ${p}tagmem [pesan]`,
+    async run({ sock, jid, args, groupMeta, reply }) {
+      const participants = (groupMeta && groupMeta.participants) || [];
+      const members = participants.filter((p) => p && p.admin !== 'admin' && p.admin !== 'superadmin');
+      if (!members.length) return reply('Tidak ada member biasa yang ditemukan.');
+      const mentions = members.map((p) => p.id).filter(Boolean);
+      const header = args.length ? args.join(' ') : '📢 *Tag Member*';
+      const body = mentions.map((m) => `@${m.split('@')[0].split(':')[0]}`).join(' ');
+      await sock.sendMessage(jid, { text: `${header}\n\n${body}`, mentions });
+    },
+  },
+
   hidetag: {
     category: 'grup',
     owner: false,
