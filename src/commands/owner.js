@@ -109,7 +109,7 @@ module.exports = {
       if (!isGroup) return reply('Perintah ini hanya bisa digunakan di grup karena poin dihitung per grup.');
       const amount = Number(args[args.length - 1]);
       if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1000000) {
-        return reply(`Format: ${config.prefix}addpoint [@member] jumlah\\nContoh: ${config.prefix}addpoint 200 atau ${config.prefix}addpoint @member 100`);
+        return reply(`Format: ${config.prefix}addpoint [@member] jumlah\nContoh: ${config.prefix}addpoint 200 atau ${config.prefix}addpoint @member 100`);
       }
       const targets = getTargetJids(msg, args.slice(0, -1), groupMeta && groupMeta.participants || []);
       if (targets.length > 1) return reply(`Tag atau reply maksimal satu member.\\nFormat: ${config.prefix}addpoint [@member] jumlah`);
@@ -136,7 +136,7 @@ module.exports = {
       }
       const score = db.adjustGamePoints(jid, number, '', amount);
       const self = targets.length === 0;
-      return reply(`👑 Owner menambahkan *+${amount} poin* untuk ${self ? 'dirinya sendiri' : number}.\\n⭐ Total poin sekarang: *${score.points}*\\n🏆 Menang: *${score.wins} ronde*.`);
+      return reply(`👑 Owner menambahkan *+${amount} poin* untuk ${self ? 'dirinya sendiri' : number}.\n⭐ Total poin sekarang: *${score.points}*\n🏆 Menang: *${score.wins} ronde*.`);
     },
   },
 
