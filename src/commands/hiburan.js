@@ -324,18 +324,116 @@ async function searchYouTubeVideos(query, limit = 5) {
   return found;
 }
 
-async function findDownloadableAudiusTrack(video) {
-  const query = [video.title, video.artist].filter(Boolean).join(' ');
-  const url = `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&limit=10&only_downloadable=true`;
-  const data = await fetchJson(url, {}, 20_000);
-  const tracks = ((data && data.data) || []).filter((track) =>
-    track && (track.is_downloadable === true || track.isDownloadable === true));
-  if (!tracks.length) return null;
-  const title = String(video.title || '').toLowerCase().replace(/\s+/g, ' ').trim();
-  return tracks.find((track) =>
-    String(track.title || '').toLowerCase().replace(/\s+/g, ' ').trim() === title) || tracks[0];
+function normalizeMusicText(value) {
+  return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+function archiveLicenseAllowed(url) {
+  const license = String(url || '').toLowerCase();
+  return license.includes('creativecommons.org/licenses/by/') || license.includes('creativecommons.org/licenses/by-sa/') || license.includes('creativecommons.org/licenses/by-nd/') || license.includes('creativecommons.org/publicdomain/zero/') || license.includes('creativecommons.org/publicdomain/mark/');
+}
+
+async function findOpenLicensedArchiveTrack(video) {
+  const title = String(video.title || '').split(' - ')[0].trim();
+  const artist = String(video.artist || '').trim();
+  const safe = (value) => value.replace(/[\"\\\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  const titleQuery = safe(title);
+  const artistQuery = safe(artist);
+  const terms = [
+    'mediatype:audio AND licenseurl:http*creativecommons.org/licenses/by* AND title:\"' + titleQuery + '\"',
+    'mediatype:audio AND licenseurl:http*creativecommons.org/publicdomain/* AND title:\"' + titleQuery + '\"',
+  ];
+  if (artistQuery && artistQuery !== 'Kanal YouTube') terms.push('mediatype:audio AND licenseurl:http*creativecommons.org/licenses/by* AND creator:\"' + artistQuery + '\" AND title:\"' + titleQuery + '\"');
+  const candidates = [];
+  for (const q of terms) {
+    const params = new URLSearchParams({ q, rows: '8', page: '1', output: 'json' });
+    for (const field of ['identifier', 'title', 'creator', 'date', 'year', 'licenseurl']) params.append('fl[]', field);
+    const url = 'https://archive.org/advancedsearch.php?' + params.toString();
+    const data = await fetchJson(url, {}, 20000);
+    const docs = data && data.response && data.response.docs || [];
+    for (const doc of docs) {
+      if (!doc.identifier || !archiveLicenseAllowed(doc.licenseurl)) continue;
+      const at = normalizeMusicText(doc.title), wanted = normalizeMusicText(title);
+      if (!at || !wanted) continue;
+      const exact = at === wanted;
+      if (exact || at.includes(wanted) || wanted.includes(at)) candidates.push({ ...doc, exact });
+    }
+    if (candidates.length) break;
+  }
+  const unique = [...new Map(candidates.map((item) => [item.identifier, item])).values()];
+  for (const item of unique.sort((a, b) => Number(b.exact) - Number(a.exact))) {
+    const metadata = await fetchJson('https://archive.org/metadata/' + encodeURIComponent(item.identifier), {}, 20000);
+    const meta = metadata && metadata.metadata || {};
+    const licenseurl = meta.licenseurl || item.licenseurl || '';
+    if (!archiveLicenseAllowed(licenseurl)) continue;
+    const files = (metadata && metadata.files || []).filter((file) => {
+      const name = String(file.name || '').toLowerCase();
+      return name.endsWith('.mp3') && !name.includes('__ia_thumb') && Number(file.size || 0) > 0 && Number(file.size || 0) <= 30 * 1024 * 1024;
+    }).sort((a, b) => Number(a.size || 0) - Number(b.size || 0));
+    if (!files.length) continue;
+    return { id: item.identifier, title: meta.title || item.title || title, artist: meta.creator || item.creator || artist, year: meta.year || item.year || (String(meta.date || item.date || '').match(/\b\d{4}\b/) || [])[0] || '', licenseurl, url: 'https://archive.org/download/' + encodeURIComponent(item.identifier) + '/' + files[0].name.split('/').map(encodeURIComponent).join('/') };
+  }
+  return null;
+}
+
+
+async function findOpenLicensedCommonsTrack(video) {
+  const title = String(video.title || '').split(' - ')[0].trim();
+  const artist = String(video.artist || '').trim();
+  const queries = [title, [title, artist].filter(Boolean).join(' ')];
+  for (const query of [...new Set(queries)]) {
+    const params = new URLSearchParams({
+      action: 'query',
+      generator: 'search',
+      gsrsearch: query + ' filetype:audio',
+      gsrnamespace: '6',
+      gsrlimit: '15',
+      prop: 'imageinfo',
+      iiprop: 'url|extmetadata',
+      iiurlwidth: '0',
+      format: 'json',
+      formatversion: '2',
+    });
+    const data = await fetchJson('https://commons.wikimedia.org/w/api.php?' + params.toString(), {
+      headers: { 'Api-User-Agent': 'WhatsAppBot/1.0 (MP3 search; contact via bot owner)' },
+    }, 20000);
+    const pages = data && data.query && data.query.pages || [];
+    const wanted = normalizeMusicText(title);
+    const matches = pages.map((page) => {
+      const info = page.imageinfo && page.imageinfo[0];
+      const ext = info && info.extmetadata || {};
+      const licenseurl = ext.LicenseUrl && ext.LicenseUrl.value || '';
+      const licenseName = ext.LicenseShortName && ext.LicenseShortName.value || '';
+      const fileName = String(page.title || '').replace(/^File:/i, '');
+      const normalizedFile = normalizeMusicText(fileName.replace(/\.[^.]+$/, ''));
+      const cleanLicenseName = String(licenseName).toLowerCase().replace(/\s+/g, ' ').trim();
+      const licenseNameAllowed = /^(cc by|cc by-sa|cc by-nd)(?:\s+\d+(?:\.\d+)*)?$/.test(cleanLicenseName) ||
+        /^cc0(?:\s+\d+(?:\.\d+)*)?$/.test(cleanLicenseName) ||
+        /^public domain$/.test(cleanLicenseName);
+      const allowed = archiveLicenseAllowed(licenseurl) || licenseNameAllowed;
+      const exact = normalizedFile === wanted;
+      const relevant = wanted && (normalizedFile.includes(wanted) || wanted.includes(normalizedFile));
+      return { page, info, ext, licenseurl, licenseName, fileName, exact, relevant, allowed };
+    }).filter((item) => item.info && item.allowed && item.relevant &&
+      /\.mp3$/i.test(item.fileName) && item.info.url);
+    matches.sort((a, b) => Number(b.exact) - Number(a.exact));
+    if (!matches.length) continue;
+    const item = matches[0];
+    const artistText = item.ext.Artist && item.ext.Artist.value || artist;
+    const dateText = item.ext.DateTimeOriginal && item.ext.DateTimeOriginal.value ||
+      item.ext.DateTime && item.ext.DateTime.value || '';
+    return {
+      id: item.page.pageid,
+      title: item.fileName.replace(/\.mp3$/i, ''),
+      artist: String(artistText).replace(/<[^>]*>/g, '').trim(),
+      year: (String(dateText).match(/\b\d{4}\b/) || [])[0] || '',
+      licenseurl: item.licenseurl || item.licenseName,
+      url: item.info.url,
+      sourceLink: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(item.page.title.replace(/ /g, '_')),
+    };
+  }
+  return null;
+}
 
 const activeHeroGames = new Map();
 const HERO_QUESTIONS = [
@@ -616,8 +714,9 @@ module.exports = {
     desc: (p) => `Cari lagu di YouTube → ${p}play judul lagu`,
 
     async run({ sock, msg, jid, sender, args, pendingPlay, reply }) {
-      const query = args.join(' ').trim();
-      if (!query) return reply(`Format: ${config.prefix}play <judul lagu / artis>`);
+      const asDocument = args.some((arg) => ['-d', '--doc'].includes(String(arg).toLowerCase()));
+      const query = args.filter((arg) => !['-d', '--doc'].includes(String(arg).toLowerCase())).join(' ').trim();
+      if (!query) return reply(`Format: ${config.prefix}play <judul lagu / artis> [-d|--doc]`);
 
       try {
         const videos = await searchYouTubeVideos(query, 5);
@@ -637,6 +736,7 @@ module.exports = {
           videos,
           messageId: sent && sent.key && sent.key.id,
           expiresAt: Date.now() + 5 * 60_000,
+          asDocument,
         });
       } catch (e) {
         log.error('YouTube search error:', e && e.message);
@@ -671,26 +771,35 @@ module.exports = {
 
       try {
         await reply(`⏳ Memproses pilihan *${video.title}* dari YouTube...`);
-        const track = await findDownloadableAudiusTrack(video);
+        let track = null;
+        const providers = [
+          ['Internet Archive', findOpenLicensedArchiveTrack],
+          ['Wikimedia Commons', findOpenLicensedCommonsTrack],
+        ];
+        for (const [, searchProvider] of providers) {
+          try {
+            track = await searchProvider(video);
+            if (track) break;
+          } catch (providerError) {
+            log.warn('MP3 provider search failed:', providerError && providerError.message);
+          }
+        }
         if (!track) {
           await reply(
-            `🎧 Audio unduhan resmi untuk pilihan ini belum tersedia di katalog musik yang terhubung.\n\nKamu tetap bisa mendengarkan lagu melalui YouTube:\n${video.url}`
+            `🎧 File MP3 berlisensi terbuka dengan judul yang cocok belum ditemukan.\n\nLagu tetap bisa didengarkan melalui YouTube:\n${video.url}`
           );
           return true;
         }
 
-        const audioUrl = `https://api.audius.co/v1/tracks/${encodeURIComponent(track.id)}/download`;
-        const audio = await fetchBuffer(audioUrl, 60_000, 30 * 1024 * 1024);
-        if (!audio || audio.length < 1_000) throw new Error('File audio kosong atau tidak valid');
-
-        const fileName = String(track.title || video.title || 'audio')
-          .replace(/[^\w\s-]/g, '').trim().slice(0, 80) || 'audio';
-        await sock.sendMessage(jid, {
-          audio,
-          mimetype: 'audio/mpeg',
-          fileName: `${fileName}.mp3`,
-          ptt: false,
-        }, { quoted: msg });
+        const audio = await fetchBuffer(track.url, 60000, 30 * 1024 * 1024);
+        if (!audio || audio.length < 1000) throw new Error('File MP3 kosong atau tidak valid');
+        const fileName = String(track.title || video.title || 'audio').replace(/[^\w\s-]/g, '').trim().slice(0, 80) || 'audio';
+        await reply('🎵 *' + track.title + '*\n👤 ' + (track.artist || 'Artis tidak tercantum') + '\n📅 ' + (track.year || 'Tahun tidak tercantum') + '\n📜 Lisensi: ' + track.licenseurl + '\n🔗 Sumber: https://archive.org/details/' + track.id);
+        if (pending.asDocument) {
+          await sock.sendMessage(jid, { document: audio, mimetype: 'audio/mpeg', fileName: fileName + '.mp3' }, { quoted: msg });
+        } else {
+          await sock.sendMessage(jid, { audio, mimetype: 'audio/mpeg', fileName: fileName + '.mp3', ptt: false }, { quoted: msg });
+        }
       } catch (e) {
         log.error('Play selection error:', e && e.message);
         await reply(`⚠️ Audio *${video.title}* belum berhasil dikirim. Ini tautan lagunya agar tetap bisa diputar:\n${video.url}`);
