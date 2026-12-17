@@ -665,7 +665,7 @@ function resolveAiGroupTarget(targetText, msg, participants, groupContext, botJi
       const raw = String(v);
       return (match.jid && raw.split('@')[0].split(':')[0] === String(match.jid).split('@')[0].split(':')[0]) ||
         (match.number && (jidToNumber(raw) === match.number || normalizeNumber(raw) === match.number));
-    })) || (match.jid ? { id: match.jid, phoneNumber: match.number } : null);
+    })) || null;
 }
 
 async function runOwnerAiAction({ prompt, sock, msg, jid, isOwner, isGroup, groupMeta, groupContext, reply }) {
