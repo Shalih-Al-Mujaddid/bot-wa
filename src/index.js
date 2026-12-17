@@ -132,7 +132,7 @@ async function onMessage(sock, msg) {
   // --- ANTILINK GRUP ---
   const linkCheckText = text
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .replace(/\s*(?:\[\. \]|\(\.\)|\{dot\})\s*/gi, '.')
+    .replace(/\s*(?:\[\.\]|\(\.\)|\{dot\})\s*/gi, '.')
     .replace(/\s+\(dot\)\s+/gi, '.');
   if (isGroup && !msg.key.fromMe && linkCheckText && LINK_REGEX.test(linkCheckText)) {
     const gs = db.getGroupSettings(jid);
