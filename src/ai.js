@@ -189,6 +189,7 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
   const controllers = providers.map(() => new AbortController());
   const timers = [];
   let backupsStarted = false;
+  let settled = false;
   let backupPromise;
 
   const callProvider = async (provider, index, timeoutMs) => {
@@ -233,10 +234,13 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
     () => new Promise(() => {}),
     () => undefined
   );
-  const backupTrigger = Promise.race([delayPromise, primaryFailedPromise]).then(startBackups);
+  const backupTrigger = Promise.race([delayPromise, primaryFailedPromise]).then(() =>
+    settled ? new Promise(() => {}) : startBackups()
+  );
 
   try {
     const answer = await Promise.any([primaryPromise, backupTrigger]);
+    settled = true;
     controllers.forEach((controller) => controller.abort());
     if (typeof db.saveAiExchange === 'function') db.saveAiExchange(jid, text, answer, MAX_HISTORY);
     return answer.slice(0, 4000);
