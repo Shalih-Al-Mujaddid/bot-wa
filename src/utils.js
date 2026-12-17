@@ -50,16 +50,35 @@ function getSenderNumber(msg, sock) {
   return null;
 }
 
+function unwrapMessageContent(message) {
+  let current = message;
+  for (let i = 0; i < 5 && current; i++) {
+    const nested = current.ephemeralMessage?.message ||
+      current.viewOnceMessage?.message ||
+      current.viewOnceMessageV2?.message ||
+      current.documentWithCaptionMessage?.message;
+    if (!nested) break;
+    current = nested;
+  }
+  return current || {};
+}
+
+function getMessageContextInfo(msg) {
+  const content = unwrapMessageContent(msg && msg.message);
+  if (!content || typeof content !== 'object') return {};
+  for (const value of Object.values(content)) {
+    if (value && typeof value === 'object' && value.contextInfo) return value.contextInfo;
+  }
+  return {};
+}
+
 function extractText(msg) {
-  let m = msg.message;
-  if (!m) return '';
-  m = (m.ephemeralMessage && m.ephemeralMessage.message) ||
-      (m.viewOnceMessage && m.viewOnceMessage.message) ||
-      (m.documentWithCaptionMessage && m.documentWithCaptionMessage.message) || m;
+  const m = unwrapMessageContent(msg && msg.message);
   const t = m.conversation ||
     (m.extendedTextMessage && m.extendedTextMessage.text) ||
     (m.imageMessage && m.imageMessage.caption) ||
-    (m.videoMessage && m.videoMessage.caption) || '';
+    (m.videoMessage && m.videoMessage.caption) ||
+    (m.documentMessage && m.documentMessage.caption) || '';
   return String(t).slice(0, 2000);
 }
 
@@ -145,6 +164,6 @@ function isParticipantAdmin(participants = [], jid = '', number = '') {
 
 module.exports = {
   log, normalizeNumber, jidToNumber, getSenderNumber,
-  extractText, toNum, sanitizeLabel, formatUptime, formatTime,
+  extractText, unwrapMessageContent, getMessageContextInfo, toNum, sanitizeLabel, formatUptime, formatTime,
   sleep, getTargetJids, isParticipantAdmin,
 };
