@@ -218,18 +218,18 @@ async function onMessage(sock, msg) {
   // Pahami permintaan fitur dalam bahasa sehari-hari sebelum pesan masuk ke AI.
   // Hanya intent yang jelas dan didukung command nyata yang dieksekusi.
   if (text && !text.startsWith(config.prefix)) {
-    const normalized = text.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[!?.,]+/g, ' ').replace(/\\s+/g, ' ').trim();
+    const normalized = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[!?.,]+/g, ' ').replace(/\s+/g, ' ').trim();
     let intent = null;
-    if (/\\b(tampilkan|perlihatkan|kasih|berikan|buka|lihat)\\b.*\\b(menu|fitur|daftar perintah)\\b|\\b(menu|fitur)\\b.*\\b(lengkap|bot|apa saja)\\b/.test(normalized)) intent = 'menu';
-    else if (/\\b(cek|check|tes|test)\\b.*\\b(bot|koneksi|respon|respons|aktif)\\b|\\b(bot|kamu)\\b.*\\b(aktif|online|hidup)\\b/.test(normalized)) intent = 'ping';
-    else if (/\\b(info|informasi|status)\\b.*\\b(bot|sistem)\\b|\\b(bot|sistem)\\b.*\\b(info|informasi|status)\\b/.test(normalized)) intent = 'info';
-    else if (/\\b(jam|waktu|tanggal)\\b.*\\b(sekarang|hari ini)\\b|\\b(sekarang|hari ini)\\b.*\\b(jam|waktu|tanggal)\\b/.test(normalized)) intent = 'tanggal';
+    if (/\b(tampilkan|perlihatkan|kasih|berikan|buka|lihat)\b.*\b(menu|fitur|daftar perintah)\b|\b(menu|fitur)\b.*\b(lengkap|bot|apa saja)\b/.test(normalized)) intent = 'menu';
+    else if (/\b(cek|check|tes|test)\b.*\b(bot|koneksi|respon|respons|aktif)\b|\b(bot|kamu)\b.*\b(aktif|online|hidup)\b/.test(normalized)) intent = 'ping';
+    else if (/\b(info|informasi|status)\b.*\b(bot|sistem)\b|\b(bot|sistem)\b.*\b(info|informasi|status)\b/.test(normalized)) intent = 'info';
+    else if (/\b(jam|waktu|tanggal)\b.*\b(sekarang|hari ini)\b|\b(sekarang|hari ini)\b.*\b(jam|waktu|tanggal)\b/.test(normalized)) intent = 'tanggal';
 
-    const musicMatch = text.match(/^(?:tolong\\s+)?(?:putar(?:kan)?|carikan|cari|mainkan|dengarkan|download(?:kan)?|play)\\s+(?:(?:lagu|musik|audio)\\s+)?(.+)$/i);
+    const musicMatch = text.match(/^(?:tolong\s+)?(?:putar(?:kan)?|carikan|cari|mainkan|dengarkan|download(?:kan)?|play)\s+(?:(?:lagu|musik|audio)\s+)?(.+)$/i);
     if (musicMatch && musicMatch[1].trim()) {
       intent = 'play';
       // Simpan judul lagu sebagai argumen tanpa mengubah pesan asli yang masuk ke AI.
-      msg._naturalIntentArgs = musicMatch[1].trim().split(/\\s+/);
+      msg._naturalIntentArgs = musicMatch[1].trim().split(/\s+/);
     }
 
     if (intent && commands[intent]) {
