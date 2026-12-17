@@ -27,17 +27,17 @@ function buildMenu(commands, isOwner, isWhitelisted = true) {
 
   const order = ['umum', 'grup', 'hiburan', 'owner'];
   const accessText = isOwner ? '👑 Owner' : isWhitelisted ? '✅ Terdaftar' : '🌐 Publik (Hiburan)';
-  let text = `╭─「 *${config.botName}* 」\\n│ Akses  : ${accessText}\\n│ Prefix : ${P}`;
+  let text = `╭─「 *${config.botName}* 」\n│ Akses  : ${accessText}\n│ Prefix : ${P}`;
 
   for (const category of order) {
     const entries = groups[category];
     if (!entries.length) continue;
     entries.sort((a, b) => a[0].localeCompare(b[0], 'id'));
-    text += `\\n│\\n│ *${CATEGORY_LABELS[category]}*\\n`;
-    text += entries.map(([name]) => `│ • ${P}${name}`).join('\\n');
+    text += `\n│\n│ *${CATEGORY_LABELS[category]}*\n`;
+    text += entries.map(([name]) => `│ • ${P}${name}`).join('\n');
   }
 
-  text += '\\n╰──────────────';
+  text += '\n╰──────────────';
   return text;
 }
 
