@@ -67,6 +67,8 @@ setInterval(() => {
 
 // ---------- Penanganan pesan ----------
 async function onMessage(sock, msg) {
+  // Jangan proses pesan yang dikirim oleh akun bot sendiri.
+  if (msg.key && msg.key.fromMe) return;
   if (!msg.message) return;
   const jid = msg.key.remoteJid || '';
   if (!/@(s\.whatsapp\.net|lid|g\.us)$/.test(jid)) return; // abaikan status/broadcast/channel
@@ -225,12 +227,14 @@ async function onMessage(sock, msg) {
         } catch (e) { log.warn('Gagal menentukan peran admin untuk AI:', e && e.message); }
       }
       if (!isReplyToBot) return;
-    } else if (!isOwner && (!isWhitelisted || !isReplyToBot)) {
-      return;
+    } else {
+      // Chat pribadi: balas pesan masuk dari siapa pun; whitelist tetap mengatur command,
+      // sedangkan pesan dari akun bot sendiri sudah dihentikan di awal handler.
+      if (isOwner) return;
     }
     if (!isOwner && rateLimited(sender)) return;
     try {
-      const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, groupContext: isGroup ? (groupChatContext.get(jid) || []) : [] });
+      const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? 'reply' : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [] });
       return reply(answer);
     } catch (e) {
       log.warn('AI gagal menjawab:', e && e.message);
