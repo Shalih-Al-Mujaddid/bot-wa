@@ -857,6 +857,7 @@ module.exports = {
     async run({ args, reply, sock, jid, sender, isOwner, isGroup, msg, groupMeta, groupContext }) {
       const prompt = args.join(' ').trim();
       if (!prompt) return reply(`Format: ${config.prefix}ai <pertanyaan>`);
+      if (!config.ai.apiKey) return reply('⚠️ Fitur AI belum dikonfigurasi. Owner perlu mengisi AI_API_KEY di Railway Variables agar .ai, .quote, dan .fact bisa digunakan.');
       let actionGroupMeta = groupMeta;
       if (isOwner && isGroup && !actionGroupMeta) {
         try { actionGroupMeta = await sock.groupMetadata(jid); }
