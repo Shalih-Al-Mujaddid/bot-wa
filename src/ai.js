@@ -1,8 +1,9 @@
 'use strict';
 
 const MAX_HISTORY = 12;
-const PRIMARY_TIMEOUT_MS = 9000;
-const BACKUP_TIMEOUT_MS = 10000;
+const PRIMARY_TIMEOUT_MS = 5500;
+const BACKUP_TIMEOUT_MS = 4800;
+const BACKUP_START_DELAY_MS = 2200;
 
 function getRules(db) {
   try {
@@ -15,10 +16,6 @@ function makeError(message, status = 0) {
   const error = new Error(message);
   error.status = status;
   return error;
-}
-
-function isRetryable(error) {
-  return !error.status || [408, 425, 429, 500, 502, 503, 504].includes(error.status);
 }
 
 function getProviders(config) {
@@ -189,55 +186,67 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
     : [];
 
   const failures = [];
-  const callProvider = async (provider, timeoutMs, sharedController = null) => {
-    const controller = sharedController || new AbortController();
-    const timer = sharedController ? null : setTimeout(() => controller.abort(), timeoutMs);
+  const controllers = providers.map(() => new AbortController());
+  const timers = [];
+  let backupsStarted = false;
+  let backupPromise;
+
+  const callProvider = async (provider, index, timeoutMs) => {
+    const controller = controllers[index];
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    timers.push(timer);
     try {
       return provider.type === 'gemini'
         ? await requestGemini(provider, system, history, contextBlock, controller.signal)
         : await requestCompatible(provider, system, history, contextBlock, controller.signal);
     } finally {
-      if (timer) clearTimeout(timer);
+      clearTimeout(timer);
     }
   };
 
-  // Jalankan provider pilihan terlebih dahulu agar biaya dan latensi normal tetap rendah.
-  const primary = providers[0];
+  const startBackups = () => {
+    if (backupsStarted) return backupPromise;
+    backupsStarted = true;
+    const backups = providers.slice(1);
+    if (!backups.length) return Promise.reject(new Error('Tidak ada provider cadangan'));
+    backupPromise = Promise.any(backups.map((provider, offset) =>
+      callProvider(provider, offset + 1, BACKUP_TIMEOUT_MS).catch((error) => {
+        failures.push(provider.name + ': ' + error.message);
+        throw error;
+      })
+    ));
+    return backupPromise;
+  };
+
+  const primaryPromise = callProvider(providers[0], 0, PRIMARY_TIMEOUT_MS).catch((error) => {
+    failures.push(providers[0].name + ': ' + error.message);
+    throw error;
+  });
+
+  // Mulai cadangan setelah 2,2 detik, atau langsung saat provider utama gagal.
+  // Dengan begitu bot tidak menunggu timeout utama 5,5 detik sebelum failover.
+  const delayPromise = new Promise((resolve) => {
+    const timer = setTimeout(resolve, BACKUP_START_DELAY_MS);
+    timers.push(timer);
+  });
+  const primaryFailedPromise = primaryPromise.then(
+    () => new Promise(() => {}),
+    () => undefined
+  );
+  const backupTrigger = Promise.race([delayPromise, primaryFailedPromise]).then(startBackups);
+
   try {
-    const answer = await callProvider(primary, PRIMARY_TIMEOUT_MS);
+    const answer = await Promise.any([primaryPromise, backupTrigger]);
+    controllers.forEach((controller) => controller.abort());
     if (typeof db.saveAiExchange === 'function') db.saveAiExchange(jid, text, answer, MAX_HISTORY);
     return answer.slice(0, 4000);
-  } catch (error) {
-    failures.push(primary.name + ': ' + error.message);
+  } catch {
+    const detail = failures.slice(0, 8).join(' | ');
+    throw new Error('Semua penyedia AI gagal' + (detail ? ': ' + detail : ''));
+  } finally {
+    timers.forEach(clearTimeout);
+    controllers.forEach((controller) => controller.abort());
   }
-
-  // Jika provider utama gagal/lambat, pacu seluruh cadangan bersamaan.
-  // Begitu satu berhasil, batalkan permintaan lain agar tidak membuang waktu/quota.
-  const backups = providers.slice(1);
-  if (backups.length) {
-    const controllers = backups.map(() => new AbortController());
-    const tasks = backups.map((provider, index) => {
-      const controller = controllers[index];
-      const timer = setTimeout(() => controller.abort(), BACKUP_TIMEOUT_MS);
-      return callProvider(provider, BACKUP_TIMEOUT_MS, controller).then((answer) => ({ answer, provider }))
-        .catch((error) => {
-          failures.push(provider.name + ': ' + error.message);
-          throw error;
-        }).finally(() => clearTimeout(timer));
-    });
-    try {
-      const winner = await Promise.any(tasks);
-      controllers.forEach((controller) => controller.abort());
-      if (typeof db.saveAiExchange === 'function') db.saveAiExchange(jid, text, winner.answer, MAX_HISTORY);
-      return winner.answer.slice(0, 4000);
-    } catch {
-      // Semua cadangan gagal; tidak menyimpan jawaban palsu ke riwayat.
-    } finally {
-      controllers.forEach((controller) => controller.abort());
-    }
-  }
-
-  throw new Error('Semua penyedia AI gagal: ' + failures.join(' | '));
 }
 
 module.exports = { ask, getRules, getProviders };
