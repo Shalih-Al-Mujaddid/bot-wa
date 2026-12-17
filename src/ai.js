@@ -1,9 +1,9 @@
 'use strict';
 
 const MAX_HISTORY = 12;
-const PRIMARY_TIMEOUT_MS = 5500;
-const BACKUP_TIMEOUT_MS = 4800;
-const BACKUP_START_DELAY_MS = 2200;
+const PRIMARY_TIMEOUT_MS = 12000;
+const BACKUP_TIMEOUT_MS = 10000;
+const BACKUP_START_DELAY_MS = 1800;
 
 function getRules(db) {
   try {
@@ -23,7 +23,7 @@ function getProviders(config) {
   const all = {
     gemini: ai.apiKey ? {
       name: 'Gemini', type: 'gemini', apiKey: ai.apiKey,
-      model: ai.model || 'gemini-2.5-flash',
+      model: ai.model || 'gemini-3.5-flash-lite',
     } : null,
     openai: ai.openaiApiKey ? {
       name: 'OpenAI', type: 'openai-compatible', apiKey: ai.openaiApiKey,
@@ -31,7 +31,7 @@ function getProviders(config) {
     } : null,
     groq: ai.groqApiKey ? {
       name: 'Groq', type: 'openai-compatible', apiKey: ai.groqApiKey,
-      baseUrl: 'https://api.groq.com/openai/v1', model: ai.groqModel || 'llama-3.3-70b-versatile',
+      baseUrl: 'https://api.groq.com/openai/v1', model: ai.groqModel || 'openai/gpt-oss-120b',
     } : null,
     mistral: ai.mistralApiKey ? {
       name: 'Mistral', type: 'openai-compatible', apiKey: ai.mistralApiKey,
@@ -64,7 +64,7 @@ function getProviders(config) {
       ? preferred : 'openai';
     const defaults = {
       openai: ['https://api.openai.com/v1', 'gpt-4o-mini'],
-      groq: ['https://api.groq.com/openai/v1', 'llama-3.3-70b-versatile'],
+      groq: ['https://api.groq.com/openai/v1', 'openai/gpt-oss-120b'],
       mistral: ['https://api.mistral.ai/v1', 'mistral-small-2603'],
       deepseek: ['https://api.deepseek.com/v1', 'deepseek-flash'],
       together: ['https://api.together.xyz/v1', 'meta-llama/Llama-3.3-70B-Instruct-Turbo'],
@@ -106,7 +106,7 @@ async function requestGemini(provider, system, history, userText, signal) {
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents,
-      generationConfig: { temperature: 0.7, maxOutputTokens: 700 },
+      generationConfig: { temperature: 0.7, maxOutputTokens: 1200 },
     }),
     signal,
   });
@@ -134,7 +134,7 @@ async function requestCompatible(provider, system, history, userText, signal) {
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + provider.apiKey,
     },
-    body: JSON.stringify({ model: provider.model, messages, temperature: 0.7, max_tokens: 700 }),
+    body: JSON.stringify({ model: provider.model, messages, temperature: 0.7, max_tokens: 1200 }),
     signal,
   });
   const data = await response.json().catch(() => ({}));
