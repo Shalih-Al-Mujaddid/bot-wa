@@ -283,7 +283,7 @@ async function start() {
   sock.ev.on('connection.update', async (u) => {
     const { connection, lastDisconnect, qr } = u;
 
-    if (qr && !config.pairingNumber) {
+    if (qr) {
       runtime.qr = qr;
       log.info('Scan QR berikut: WhatsApp > Perangkat tertaut > Tautkan perangkat');
       qrcode.generate(qr, { small: true });
@@ -334,20 +334,9 @@ async function start() {
     }
   });
 
-  // Gunakan pairing code jika nomor bot diatur dan sesi belum tertaut.
-  if (config.pairingNumber && !state.creds.registered) {
-    setTimeout(async () => {
-      try {
-        const code = await sock.requestPairingCode(config.pairingNumber);
-        runtime.pairingCode = code;
-        log.info(`🔗 KODE TAUTAN WHATSAPP: ${code}`);
-        log.info('Buka WhatsApp > Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon.');
-      } catch (e) {
-        log.error('Gagal membuat kode tautan WhatsApp:', e && e.message);
-      }
-    }, 1500);
-  }
-
+  // Login selalu menggunakan QR agar bisa dipindai dari panel /panel.
+  // PAIRING_NUMBER di Railway tidak lagi mengalihkan proses login ke kode tautan.
+  
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return;
     for (const msg of messages) {
