@@ -145,8 +145,8 @@ async function renderBratSticker(text, size = 'big') {
   // sans-serif condensed, rata kiri, dan rapat seperti meme tipografi.
   const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
     <rect width="512" height="512" fill="#F3F3F3"/>
-    <text text-anchor="start" font-family="Arial Narrow, Liberation Sans Narrow, Helvetica Neue, Arial, sans-serif"
-      font-stretch="condensed" font-weight="500" font-size="${fontSize}" fill="#111111"
+    <text text-anchor="start" font-family="DejaVu Sans Condensed, Liberation Sans Narrow, Arial, sans-serif"
+      font-stretch="condensed" font-weight="400" font-size="${fontSize}" fill="#111111"
       stroke="#111111" stroke-width="0.35" stroke-linejoin="round"
       paint-order="stroke fill">${tspans}</text>
   </svg>`;
