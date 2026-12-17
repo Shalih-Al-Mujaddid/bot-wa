@@ -331,7 +331,24 @@ function extractTrackTitle(video) {
 
   let title = rawTitle;
   if (artist && artist !== 'Kanal YouTube') {
-    const escapedArtist = artist.replace(/[.*+?^${}()|[\]\\]/g, '\\function normalizeMusicText(value) {');
+    const prefix = rawTitle.slice(0, artist.length);
+    const separator = rawTitle.slice(artist.length).match(/^\s*[-–—:|]\s*/);
+    if (separator && normalizeMusicText(prefix) === normalizeMusicText(artist)) {
+      title = rawTitle.slice(artist.length + separator[0].length);
+    }
+  }
+
+  title = title
+    .replace(/\s*[\[(]\s*(?:official\s*)?(?:lyric(?:s)?|music)?\s*video\s*[\])]\s*/ig, ' ')
+    .replace(/\s*[\[(]\s*(?:official\s*)?(?:audio|visualizer|lyrics?)\s*[\])]\s*/ig, ' ')
+    .replace(/\s*[-–—|]\s*(?:official\s*)?(?:lyric(?:s)?|lyrics?|audio|visualizer).*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return title || rawTitle;
+}
+
+function normalizeMusicText(value) {');
     title = title.replace(new RegExp('^\\s*' + escapedArtist + '\\s*[-–—:|]\\s*', 'i'), '');
   }
 
