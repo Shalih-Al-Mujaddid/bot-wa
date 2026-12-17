@@ -129,6 +129,10 @@ async function renderBratSticker(text, size = 'big') {
     const lineHeight = Math.round(fontSize * 1.12);
     if (lines.length <= 7 && top + fontSize + (lines.length - 1) * lineHeight <= 512 - bottom) break;
   }
+  if (fontSize < minFontSize) {
+    fontSize = minFontSize;
+    lines = makeLines(clean, fontSize);
+  }
   if (!lines.length) lines = [clean.slice(0, 24)];
 
   const lineHeight = Math.round(fontSize * 1.12);
