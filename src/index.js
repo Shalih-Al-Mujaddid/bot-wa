@@ -175,18 +175,18 @@ async function onMessage(sock, msg) {
     if (handled) return;
   }
 
-  // AI grup: mention/reply untuk semua anggota. Chat pribadi tetap dibatasi untuk owner/member terdaftar.
+  // AI grup: owner/admin boleh berinteraksi langsung; publik wajib mention atau reply ke bot.
   if (!text.startsWith(config.prefix)) {
     if (!text || !config.ai.apiKey) return;
     let authority = isOwner ? 'owner' : 'public';
     if (isGroup) {
-      if (!isMentionedBot && !isReplyToBot) return;
       if (!isOwner) {
         try {
           const meta = await sock.groupMetadata(jid);
           if (isParticipantAdmin(meta.participants, msg.key.participant, sender)) authority = 'admin';
         } catch (e) { log.warn('Gagal menentukan peran admin untuk AI:', e && e.message); }
       }
+      if (authority === 'public' && !isMentionedBot && !isReplyToBot) return;
     } else if (!isOwner && (!isWhitelisted || !isReplyToBot)) {
       return;
     }
