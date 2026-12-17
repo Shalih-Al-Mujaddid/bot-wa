@@ -855,7 +855,12 @@ module.exports = {
     async run({ args, reply, sock, jid, sender, isOwner, isGroup, msg, groupMeta, groupContext }) {
       const prompt = args.join(' ').trim();
       if (!prompt) return reply(`Format: ${config.prefix}ai <pertanyaan>`);
-      if (await runOwnerAiAction({ prompt, sock, msg, jid, isOwner, isGroup, groupMeta, groupContext, reply })) return;
+      let actionGroupMeta = groupMeta;
+      if (isOwner && isGroup && !actionGroupMeta) {
+        try { actionGroupMeta = await sock.groupMetadata(jid); }
+        catch (e) { log.warn('Gagal mengambil metadata untuk perintah AI owner:', e && e.message); }
+      }
+      if (await runOwnerAiAction({ prompt, sock, msg, jid, isOwner, isGroup, groupMeta: actionGroupMeta, groupContext, reply })) return;
       let authority = isOwner ? 'owner' : 'public';
       if (isGroup && !isOwner) {
         try {
