@@ -346,7 +346,9 @@ async function findOpenLicensedArchiveTrack(video) {
   if (artistQuery && artistQuery !== 'Kanal YouTube') terms.push('mediatype:audio AND licenseurl:http*creativecommons.org/licenses/by* AND creator:\"' + artistQuery + '\" AND title:\"' + titleQuery + '\"');
   const candidates = [];
   for (const q of terms) {
-    const url = 'https://archive.org/advancedsearch.php?' + new URLSearchParams({ q, rows: '8', page: '1', output: 'json', 'fl[]': 'identifier,title,creator,date,year,licenseurl' }).toString();
+    const params = new URLSearchParams({ q, rows: '8', page: '1', output: 'json' });
+    for (const field of ['identifier', 'title', 'creator', 'date', 'year', 'licenseurl']) params.append('fl[]', field);
+    const url = 'https://archive.org/advancedsearch.php?' + params.toString();
     const data = await fetchJson(url, {}, 20000);
     const docs = data && data.response && data.response.docs || [];
     for (const doc of docs) {
