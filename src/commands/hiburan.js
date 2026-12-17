@@ -694,6 +694,7 @@ async function runOwnerAiAction({ prompt, sock, msg, jid, isOwner, isGroup, grou
     return true;
   }
   const targetJid = target.id || target.jid || target.lid;
+  const replyMention = (text) => sock.sendMessage(jid, { text, mentions: [targetJid] }, { quoted: msg });
   const number = normalizeNumber(target.phoneNumber) || jidToNumber(targetJid) || normalizeNumber(targetJid);
   if (!targetJid || !number) {
     await reply('Nomor WhatsApp target tidak tersedia, jadi perintah tidak dijalankan.');
@@ -716,13 +717,14 @@ async function runOwnerAiAction({ prompt, sock, msg, jid, isOwner, isGroup, grou
       return true;
     }
     await sock.groupParticipantsUpdate(jid, [targetJid], 'remove');
-    await reply(`Sudah, @${number} dikeluarkan dari grup.`);
+    await replyMention(`Sudah, @${number} dikeluarkan dari grup.`);
     return true;
   }
 
   if (['unmute', 'buka mute'].includes(action)) {
     const changed = db.clearGroupMute(jid, number);
-    await reply(changed ? `Mute @${number} sudah dibuka.` : 'Orang itu tidak sedang di-mute.');
+    if (changed) await replyMention(`Mute @${number} sudah dibuka.`);
+    else await reply('Orang itu tidak sedang di-mute.');
     return true;
   }
 
@@ -734,7 +736,7 @@ async function runOwnerAiAction({ prompt, sock, msg, jid, isOwner, isGroup, grou
   }
   db.setGroupMute(jid, number, Date.now() + ms);
   const unit = durationUnit === 'm' ? 'menit' : durationUnit === 'h' ? 'jam' : 'hari';
-  await reply(`Sip, @${number} di-mute selama ${durationAmount} ${unit}.`);
+  await replyMention(`Sip, @${number} di-mute selama ${durationAmount} ${unit}.`);
   return true;
 }
 
