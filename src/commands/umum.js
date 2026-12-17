@@ -15,33 +15,29 @@ function buildMenu(commands, isOwner, isWhitelisted = true) {
   const groups = { umum: [], grup: [], hiburan: [], owner: [] };
   const isPublic = !isOwner && !isWhitelisted;
 
-  const importantCommands = {
-    umum: ['menu', 'ping', 'info'],
-    grup: ['tagall', 'tagalat', 'tagmem', 'welcome', 'antilink', 'kick', 'mute', 'unmute'],
-    hiburan: ['ai', 'play', 'tebakhero'],
-    owner: ['addakses', 'delakses', 'listakses', 'logakses'],
-  };
-
+  // Menu dibangun langsung dari registry command agar tidak ada perintah
+  // aktif yang tertinggal hanya karena belum dimasukkan ke daftar manual.
   for (const [name, cmd] of Object.entries(commands)) {
-    if (cmd.hidden) continue;
-    const catName = cmd.category && groups[cmd.category] ? cmd.category : 'umum';
-    if (!importantCommands[catName].includes(name)) continue;
+    if (!cmd || cmd.hidden) continue;
+    const category = groups[cmd.category] ? cmd.category : 'umum';
     if (cmd.owner && !isOwner) continue;
-    const cat = cmd.category && groups[cmd.category] ? cmd.category : 'umum';
-    if (isPublic && cat !== 'hiburan') continue;
-    groups[cat].push([name, cmd]);
+    if (isPublic && category !== 'hiburan' && name !== 'menu') continue;
+    groups[category].push([name, cmd]);
   }
 
+  const order = ['umum', 'grup', 'hiburan', 'owner'];
   const accessText = isOwner ? '👑 Owner' : isWhitelisted ? '✅ Terdaftar' : '🌐 Publik (Hiburan)';
-  let text = `╭─「 *${config.botName}* 」\n│ Akses  : ${accessText}\n│ Prefix : ${P}`;
-  for (const [cat, label] of Object.entries(CATEGORY_LABELS)) {
-    if (!groups[cat].length) continue;
-    text += `\n│\n│ *${label}*\n`;
-    text += groups[cat]
-      .map(([n]) => `│ • ${P}${n}`)
-      .join('\n');
+  let text = `╭─「 *${config.botName}* 」\\n│ Akses  : ${accessText}\\n│ Prefix : ${P}`;
+
+  for (const category of order) {
+    const entries = groups[category];
+    if (!entries.length) continue;
+    entries.sort((a, b) => a[0].localeCompare(b[0], 'id'));
+    text += `\\n│\\n│ *${CATEGORY_LABELS[category]}*\\n`;
+    text += entries.map(([name]) => `│ • ${P}${name}`).join('\\n');
   }
-  text += '\n╰──────────────';
+
+  text += '\\n╰──────────────';
   return text;
 }
 
