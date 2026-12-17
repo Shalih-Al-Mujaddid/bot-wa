@@ -228,9 +228,8 @@ async function onMessage(sock, msg) {
       }
       if (!isReplyToBot) return;
     } else {
-      // Chat pribadi: balas pesan masuk dari siapa pun; whitelist tetap mengatur command,
-      // sedangkan pesan dari akun bot sendiri sudah dihentikan di awal handler.
-      if (isOwner) return;
+      // Chat pribadi: balas pesan masuk dari siapa pun, termasuk owner.
+      // Pesan dari akun bot sendiri sudah dihentikan di awal handler.
     }
     if (!isOwner && rateLimited(sender)) return;
     try {
