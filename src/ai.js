@@ -62,7 +62,7 @@ async function ask({ text, jid, config, db, authority = 'public' }) {
     const endpoint = getEndpoint(config);
     const messages = [
       { role: 'system', content: system },
-      ...history.map((m) => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.parts.map((p) => p.text || '').join('') })),
+      ...history.map((m) => ({ role: m.role === 'model' ? 'assistant' : 'user', content: String(m.content || '') })),
       { role: 'user', content: text },
     ];
     const res = await fetch(endpoint.url, {
