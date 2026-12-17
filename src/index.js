@@ -51,6 +51,8 @@ const runtime = {
 // ---------- Rate limit (anti flood), owner dikecualikan ----------
 const hits = new Map();
 const pendingPlay = new Map();
+// Konteks obrolan grup sementara agar AI memahami suasana tanpa membalas setiap pesan.
+const groupChatContext = new Map();
 function rateLimited(sender) {
   const now = Date.now();
   const arr = (hits.get(sender) || []).filter((t) => now - t < config.rateLimit.windowMs);
@@ -174,6 +176,14 @@ async function onMessage(sock, msg) {
     return;
   }
 
+  // Simpan konteks chat grup secara sementara. AI tetap diam kecuali ada reply ke pesannya.
+  if (isGroup && text && !text.startsWith(config.prefix) && !msg.key.fromMe) {
+    const recent = groupChatContext.get(jid) || [];
+    recent.push({ name: String(msg.pushName || 'Anggota').slice(0, 40), text: text.slice(0, 500) });
+    if (recent.length > 12) recent.splice(0, recent.length - 12);
+    groupChatContext.set(jid, recent);
+  }
+
   // Masukan khusus owner untuk mengajari perilaku AI: uy: <aturan>
   if (isOwner && /^uy\s*:/i.test(text)) {
     const rule = text.replace(/^uy\s*:/i, '').trim();
@@ -189,7 +199,7 @@ async function onMessage(sock, msg) {
     if (handled) return;
   }
 
-  // AI grup: owner/admin boleh berinteraksi langsung; publik wajib mention atau reply ke bot.
+  // AI hanya merespons jika pesan secara langsung me-reply pesan bot; mention saja tidak cukup.
   if (!text.startsWith(config.prefix)) {
     if (!text || !config.ai.apiKey) return;
     let authority = isOwner ? 'owner' : 'public';
@@ -200,13 +210,13 @@ async function onMessage(sock, msg) {
           if (isParticipantAdmin(meta.participants, msg.key.participant, sender)) authority = 'admin';
         } catch (e) { log.warn('Gagal menentukan peran admin untuk AI:', e && e.message); }
       }
-      if (authority === 'public' && !isMentionedBot && !isReplyToBot) return;
+      if (!isReplyToBot) return;
     } else if (!isOwner && (!isWhitelisted || !isReplyToBot)) {
       return;
     }
     if (!isOwner && rateLimited(sender)) return;
     try {
-      const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority });
+      const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, groupContext: isGroup ? (groupChatContext.get(jid) || []) : [] });
       return reply(answer);
     } catch (e) {
       log.warn('AI gagal menjawab:', e && e.message);
