@@ -254,6 +254,7 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
   const failures = [];
   const controllers = providers.map(() => new AbortController());
   const timers = [];
+  let winnerFound = false;
   const callProvider = async (provider, index, timeoutMs) => {
     const controller = controllers[index];
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -265,7 +266,7 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
       markProviderSuccess(provider);
       return answer;
     } catch (error) {
-      markProviderFailure(provider, error);
+      if (!(winnerFound && error && error.name === 'AbortError')) markProviderFailure(provider, error);
       failures.push(provider.name + ': ' + error.message);
       throw error;
     } finally {
@@ -281,18 +282,23 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
       // Hedging dibatasi hanya dua provider. Provider lain dicoba berurutan
       // jika keduanya gagal; tidak lagi membanjiri semua API pada setiap pesan.
       const primary = callProvider(providers[0], 0, PRIMARY_TIMEOUT_MS);
+      let backupStarted = false;
       const backup = new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
+        const startBackup = () => {
+          if (backupStarted) return;
+          backupStarted = true;
           callProvider(providers[1], 1, BACKUP_TIMEOUT_MS).then(resolve, reject);
-        }, BACKUP_START_DELAY_MS);
+        };
+        const timer = setTimeout(startBackup, BACKUP_START_DELAY_MS);
         timers.push(timer);
         primary.catch(() => {
           clearTimeout(timer);
-          callProvider(providers[1], 1, BACKUP_TIMEOUT_MS).then(resolve, reject);
+          startBackup();
         });
       });
       try {
         answer = await Promise.any([primary, backup]);
+        winnerFound = true;
       } catch {
         for (let i = 2; i < providers.length; i++) {
           try {
