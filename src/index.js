@@ -179,7 +179,12 @@ async function onMessage(sock, msg) {
   // Simpan konteks chat grup secara sementara. AI tetap diam kecuali ada reply ke pesannya.
   if (isGroup && text && !text.startsWith(config.prefix) && !msg.key.fromMe) {
     const recent = groupChatContext.get(jid) || [];
-    recent.push({ name: String(msg.pushName || 'Anggota').slice(0, 40), text: text.slice(0, 500) });
+    recent.push({
+      name: String(msg.pushName || 'Anggota').slice(0, 40),
+      jid: msg.key.participant || msg.key.remoteJid || '',
+      number: sender,
+      text: text.slice(0, 500),
+    });
     if (recent.length > 12) recent.splice(0, recent.length - 12);
     groupChatContext.set(jid, recent);
   }
@@ -269,7 +274,10 @@ async function onMessage(sock, msg) {
   }
 
   log.info(`OK       ${sender}${isOwner ? ' (owner)' : isWhitelisted ? '' : ' (publik)'} -> ${config.prefix}${name}`);
-  await cmd.run({ sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply, pendingPlay });
+  await cmd.run({
+    sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply, pendingPlay,
+    groupContext: isGroup ? (groupChatContext.get(jid) || []) : [],
+  });
 }
 
 // ---------- Koneksi WhatsApp ----------
