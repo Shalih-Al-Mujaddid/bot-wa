@@ -237,8 +237,10 @@ async function onMessage(sock, msg) {
       const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? 'reply' : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [] });
       return reply(answer);
     } catch (e) {
-      log.warn('AI gagal menjawab:', e && e.message);
-      return reply('⚠️ AI sedang mengalami kendala. Coba lagi sebentar ya.');
+      // Jika semua provider gagal, jangan kirim pesan error teknis/generik ke chat.
+      // Catat detailnya di log agar owner bisa memeriksa tanpa mengganggu percakapan.
+      log.warn('AI gagal menjawab setelah mencoba provider cadangan:', e && e.message);
+      return;
     }
   }
 
