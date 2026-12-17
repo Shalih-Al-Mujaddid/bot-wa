@@ -215,7 +215,7 @@ async function onMessage(sock, msg) {
 
   // AI hanya merespons jika pesan secara langsung me-reply pesan bot; mention saja tidak cukup.
   if (!text.startsWith(config.prefix)) {
-    if (!text || (!config.ai.apiKey && !config.ai.openaiApiKey && !config.ai.groqApiKey)) return;
+    if (!text || !ai.getProviders(config).length) return;
     let authority = isOwner ? 'owner' : 'public';
     if (isGroup) {
       if (!isOwner) {
