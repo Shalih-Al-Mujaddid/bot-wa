@@ -215,7 +215,7 @@ async function onMessage(sock, msg) {
           if (isParticipantAdmin(meta.participants, msg.key.participant, sender)) authority = 'admin';
         } catch (e) { log.warn('Gagal menentukan peran admin untuk AI:', e && e.message); }
       }
-      if (!isReplyToBot) return;
+      if (!isReplyToBot && !isMentionedBot) return;
     } else if (!isOwner && (!isWhitelisted || !isReplyToBot)) {
       return;
     }
