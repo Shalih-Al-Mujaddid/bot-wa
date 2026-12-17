@@ -135,18 +135,19 @@ async function renderBratSticker(text, size = 'big') {
   }
   if (!lines.length) lines = [clean.slice(0, 24)];
 
-  const lineHeight = Math.round(fontSize * 1.12);
+  const lineHeight = Math.round(fontSize * 1.04);
   const firstBaseline = top + fontSize;
   const tspans = lines.map((line, index) =>
     `<tspan x="${left}" y="${firstBaseline + index * lineHeight}">${escapeXml(line)}</tspan>`
   ).join('');
 
-  // Nuansa Brat: hijau terang, teks putih tebal, rata kiri dari pojok atas.
+  // Gaya referensi Pinterest: bidang abu-abu sangat muda, teks hitam,
+  // sans-serif condensed, rata kiri, dan rapat seperti meme tipografi.
   const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-    <rect width="512" height="512" fill="#8ACE00"/>
-    <text text-anchor="start" font-family="Arial Black, Impact, Helvetica, sans-serif"
-      font-weight="900" font-size="${fontSize}" fill="#FFFFFF"
-      stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round"
+    <rect width="512" height="512" fill="#F3F3F3"/>
+    <text text-anchor="start" font-family="Arial Narrow, Liberation Sans Narrow, Helvetica Neue, Arial, sans-serif"
+      font-stretch="condensed" font-weight="500" font-size="${fontSize}" fill="#111111"
+      stroke="#111111" stroke-width="0.35" stroke-linejoin="round"
       paint-order="stroke fill">${tspans}</text>
   </svg>`;
 
