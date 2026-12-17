@@ -38,11 +38,11 @@ function getProviders(config) {
     } : null,
     mistral: ai.mistralApiKey ? {
       name: 'Mistral', type: 'openai-compatible', apiKey: ai.mistralApiKey,
-      baseUrl: ai.mistralBaseUrl || 'https://api.mistral.ai/v1', model: ai.mistralModel || 'mistral-small-latest',
+      baseUrl: ai.mistralBaseUrl || 'https://api.mistral.ai/v1', model: ai.mistralModel || 'mistral-small-2603',
     } : null,
     deepseek: ai.deepseekApiKey ? {
       name: 'DeepSeek', type: 'openai-compatible', apiKey: ai.deepseekApiKey,
-      baseUrl: ai.deepseekBaseUrl || 'https://api.deepseek.com/v1', model: ai.deepseekModel || 'deepseek-chat',
+      baseUrl: ai.deepseekBaseUrl || 'https://api.deepseek.com/v1', model: ai.deepseekModel || 'deepseek-flash',
     } : null,
     together: ai.togetherApiKey ? {
       name: 'Together AI', type: 'openai-compatible', apiKey: ai.togetherApiKey,
@@ -54,7 +54,7 @@ function getProviders(config) {
     } : null,
     openrouter: ai.openrouterApiKey ? {
       name: 'OpenRouter', type: 'openai-compatible', apiKey: ai.openrouterApiKey,
-      baseUrl: ai.openrouterBaseUrl || 'https://openrouter.ai/api/v1', model: ai.openrouterModel || 'openai/gpt-4o-mini',
+      baseUrl: ai.openrouterBaseUrl || 'https://openrouter.ai/api/v1', model: ai.openrouterModel || 'openrouter/auto',
     } : null,
   };
   const preferred = String(ai.provider || 'gemini').toLowerCase();
@@ -163,15 +163,15 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
     : [];
 
   const failures = [];
-  const callProvider = async (provider, timeoutMs) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const callProvider = async (provider, timeoutMs, sharedController = null) => {
+    const controller = sharedController || new AbortController();
+    const timer = sharedController ? null : setTimeout(() => controller.abort(), timeoutMs);
     try {
       return provider.type === 'gemini'
         ? await requestGemini(provider, system, history, contextBlock, controller.signal)
         : await requestCompatible(provider, system, history, contextBlock, controller.signal);
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
     }
   };
 
@@ -193,7 +193,7 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
     const tasks = backups.map((provider, index) => {
       const controller = controllers[index];
       const timer = setTimeout(() => controller.abort(), BACKUP_TIMEOUT_MS);
-      return callProvider(provider, BACKUP_TIMEOUT_MS).then((answer) => ({ answer, provider }))
+      return callProvider(provider, BACKUP_TIMEOUT_MS, controller).then((answer) => ({ answer, provider }))
         .catch((error) => {
           failures.push(provider.name + ': ' + error.message);
           throw error;
