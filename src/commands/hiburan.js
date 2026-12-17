@@ -348,20 +348,6 @@ function extractTrackTitle(video) {
   return title || rawTitle;
 }
 
-function normalizeMusicText(value) {');
-    title = title.replace(new RegExp('^\\s*' + escapedArtist + '\\s*[-–—:|]\\s*', 'i'), '');
-  }
-
-  title = title
-    .replace(/\\s*[([]\\s*(?:official\\s*)?(?:lyric(?:s)?|music)?\\s*video\\s*[)]]\\s*/ig, ' ')
-    .replace(/\\s*[([]\\s*(?:official\\s*)?(?:audio|visualizer|lyrics?)\\s*[)]]\\s*/ig, ' ')
-    .replace(/\\s*[-–—|]\\s*(?:official\\s*)?(?:lyric(?:s)?|lyrics?|audio|visualizer).*$/i, '')
-    .replace(/\\s+/g, ' ')
-    .trim();
-
-  return title || rawTitle;
-}
-
 function normalizeMusicText(value) {
   return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 }
