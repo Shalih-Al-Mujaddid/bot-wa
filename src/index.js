@@ -18,6 +18,7 @@ const db = require('./db');
 const { commands } = require('./commands');
 const { startAdminApi } = require('./adminApi');
 const ai = require('./ai');
+const aiQueue = require('./aiQueue');
 const { log, getSenderNumber, extractText, getMessageContextInfo, toNum, jidToNumber, isParticipantAdmin } = require('./utils');
 
 // Muat prefix tersimpan dari SQLite jika ada
@@ -82,7 +83,7 @@ async function onMessage(sock, msg) {
   const sender = getSenderNumber(msg, sock);
   if (!sender) { log.warn('Pengirim tidak dapat diverifikasi -> ditolak'); return; }
   const isOwner = config.owners.includes(sender);
-  const isWhitelisted = isOwner || db.hasAccess(sender);
+  const isWhitelisted = config.publicAccess || isOwner || db.hasAccess(sender);
 
   // Mute individual: hapus pesan anggota selama masa mute masih aktif.
   if (isGroup && !msg.key.fromMe) {
@@ -218,11 +219,17 @@ async function onMessage(sock, msg) {
   // Pahami maksud pesan dengan model AI, bukan daftar frasa/regex yang kaku.
   // Hanya command yang terdaftar yang boleh dipanggil; hak akses tetap diperiksa di sini.
   if (text && !text.startsWith(config.prefix) && (!isGroup || isReplyToBot || isMentionedBot)) {
-    const intent = await ai.classifyIntent({
-      text,
-      config,
-      commandNames: Object.keys(commands).filter((name) => !commands[name].hidden),
-    });
+    let intent;
+    try {
+      intent = await aiQueue.run(() => ai.classifyIntent({
+        text,
+        config,
+        commandNames: Object.keys(commands).filter((name) => !commands[name].hidden),
+      }));
+    } catch (e) {
+      if (e && e.code === 'AI_QUEUE_FULL') return reply('⏳ AI sedang ramai. Coba kirim pesan lagi sebentar ya.');
+      throw e;
+    }
     if (intent && intent.type === 'clarify') return reply(intent.question);
     if (intent && intent.type === 'command') {
       const name = intent.name;
@@ -277,11 +284,12 @@ async function onMessage(sock, msg) {
     }
     if (!isOwner && rateLimited(sender)) return;
     try {
-      const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? 'reply' : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [] });
+      const answer = await aiQueue.run(() => ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? 'reply' : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [] }));
       return reply(answer);
     } catch (e) {
       // Jika semua provider gagal, jangan kirim pesan error teknis/generik ke chat.
       // Catat detailnya di log agar owner bisa memeriksa tanpa mengganggu percakapan.
+      if (e && e.code === 'AI_QUEUE_FULL') return reply('⏳ AI sedang ramai. Coba kirim pesan lagi sebentar ya.');
       log.warn('AI gagal menjawab setelah mencoba provider cadangan:', e && e.message);
       return;
     }

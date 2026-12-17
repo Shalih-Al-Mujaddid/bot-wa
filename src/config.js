@@ -13,6 +13,12 @@ module.exports = {
   timezone: process.env.TIMEZONE || 'Asia/Jakarta',
   pairingNumber: normalizeNumber(process.env.PAIRING_NUMBER || ''),
   denyReply: String(process.env.DENY_REPLY).toLowerCase() === 'true',
+  // Mode publik: semua nomor boleh memakai fitur non-owner; perintah owner tetap terkunci.
+  publicAccess: String(process.env.PUBLIC_ACCESS || 'false').toLowerCase() === 'true',
+  aiQueue: {
+    concurrency: Math.max(1, Math.min(5, int(process.env.AI_MAX_CONCURRENT, 2))),
+    maxPending: Math.max(5, Math.min(200, int(process.env.AI_MAX_PENDING, 40))),
+  },
   rateLimit: {
     max: int(process.env.RATE_LIMIT_MAX, 5),
     windowMs: int(process.env.RATE_LIMIT_WINDOW_SEC, 10) * 1000,

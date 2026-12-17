@@ -13,7 +13,7 @@ const CATEGORY_LABELS = {
 function buildMenu(commands, isOwner, isWhitelisted = true) {
   const P = config.prefix;
   const groups = { umum: [], grup: [], hiburan: [], owner: [] };
-  const isPublic = !isOwner && !isWhitelisted;
+  const isPublic = !isOwner && !isWhitelisted && !config.publicAccess;
 
   for (const [name, cmd] of Object.entries(commands)) {
     if (cmd.hidden) continue;
@@ -23,7 +23,7 @@ function buildMenu(commands, isOwner, isWhitelisted = true) {
     groups[cat].push([name, cmd]);
   }
 
-  const accessText = isOwner ? '👑 Owner' : isWhitelisted ? '✅ Terdaftar' : '🌐 Publik (Hiburan)';
+  const accessText = isOwner ? '👑 Owner' : config.publicAccess ? '🌐 Publik (Semua fitur non-owner)' : isWhitelisted ? '✅ Terdaftar' : '🌐 Publik (Hiburan)';
   let text = `╭─「 *${config.botName}* 」\n│ Akses  : ${accessText}\n│ Prefix : ${P}`;
   for (const [cat, label] of Object.entries(CATEGORY_LABELS)) {
     if (!groups[cat].length) continue;
@@ -87,7 +87,7 @@ module.exports = function createUmumCommands(getCommands) {
       desc: 'Informasi owner bot',
       async run({ reply }) {
         const list = config.owners.map((n, i) => `${i + 1}. wa.me/${n}`).join('\n');
-        return reply(`👑 *Owner ${config.botName}*\n\n${list}\n\nHubungi owner untuk pendaftaran akses whitelist.`);
+        return reply(`👑 *Owner ${config.botName}*\n\n${list}\n\nBot dapat digunakan publik; perintah owner tetap dibatasi.`);
       },
     },
 
