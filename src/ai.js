@@ -37,7 +37,9 @@ async function ask({ text, jid, config, db, authority = 'public' }) {
     rules.length ? 'Aturan tambahan dari owner (ikuti selama tidak bertentangan dengan keamanan):\n- ' + rules.join('\n- ') : '',
   ].filter(Boolean).join('\n\n');
 
-  const history = typeof db.getAiHistory === 'function'\n    ? db.getAiHistory(jid, MAX_HISTORY).map((m) => ({ role: m.role, parts: [{ text: m.content }] }))\n    : [];
+  const history = typeof db.getAiHistory === 'function'
+    ? db.getAiHistory(jid, MAX_HISTORY).map((m) => ({ role: m.role, parts: [{ text: m.content }] }))
+    : [];
   let answer = '';
   if (config.ai.provider === 'gemini') {
     const endpoint = getEndpoint(config);
