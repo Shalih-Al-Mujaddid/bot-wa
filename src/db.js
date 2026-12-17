@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS group_mutes (
   until_ms INTEGER NOT NULL,
   PRIMARY KEY (group_jid, number)
 );
-CREATE TABLE IF NOT EXISTS group_settings (
+CREATE TABLE IF NOT EXISTS ai_history (\n  conversation_key TEXT NOT NULL,\n  seq INTEGER PRIMARY KEY AUTOINCREMENT,\n  role TEXT NOT NULL CHECK(role IN ('user','model')),\n  content TEXT NOT NULL,\n  created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\nCREATE INDEX IF NOT EXISTS idx_ai_history_conversation ON ai_history(conversation_key, seq);\nCREATE TABLE IF NOT EXISTS group_settings (
   jid        TEXT PRIMARY KEY,
   antilink   INTEGER NOT NULL DEFAULT 0,
   welcome    INTEGER NOT NULL DEFAULT 0,
@@ -85,7 +85,7 @@ const q = {
       points = MAX(0, game_points.points + excluded.points),
       updated_at = datetime('now')`),
   topGameScores: db.prepare('SELECT number, name, points, wins FROM game_points WHERE group_jid = ? ORDER BY points DESC, wins DESC, name COLLATE NOCASE ASC LIMIT ?'),
-  setGrp: db.prepare(`INSERT INTO group_settings (jid, antilink, welcome, updated_at)
+  getAiHistory: db.prepare('SELECT role, content FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?'),\n  addAiHistory: db.prepare('INSERT INTO ai_history (conversation_key, role, content) VALUES (?, ?, ?)'),\n  trimAiHistory: db.prepare('DELETE FROM ai_history WHERE conversation_key = ? AND seq NOT IN (SELECT seq FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?)'),\n  setGrp: db.prepare(`INSERT INTO group_settings (jid, antilink, welcome, updated_at)
     VALUES (?, ?, ?, datetime('now'))
     ON CONFLICT(jid) DO UPDATE SET antilink = excluded.antilink, welcome = excluded.welcome, updated_at = datetime('now')`),
 };
@@ -111,7 +111,7 @@ module.exports = {
     return row ? row.value : def;
   },
   setSetting: (k, v) => { q.setSet.run(String(k), String(v)); },
-  getAiRules: () => {
+  getAiHistory: (key, limit = 12) => q.getAiHistory.all(String(key), Math.max(2, Math.min(30, Number(limit) || 12))).reverse(),\n  saveAiExchange: (key, userText, assistantText, limit = 12) => {\n    const save = db.transaction(() => {\n      q.addAiHistory.run(String(key), 'user', String(userText).slice(0, 4000));\n      q.addAiHistory.run(String(key), 'model', String(assistantText).slice(0, 4000));\n      q.trimAiHistory.run(String(key), String(key), Math.max(2, Math.min(30, Number(limit) || 12)));\n    });\n    save();\n  },\n  getAiRules: () => {
     try {
       const value = JSON.parse(q.getSet.get('ai_owner_rules')?.value || '[]');
       return Array.isArray(value) ? value.filter((x) => typeof x === 'string') : [];
