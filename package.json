@@ -13,7 +13,8 @@
     "akses": "node scripts/akses.js",
     "backup": "node scripts/backup.js",
     "pm2:start": "pm2 start ecosystem.config.js",
-    "pm2:logs": "pm2 logs wa-bot"
+    "pm2:logs": "pm2 logs wa-bot",
+    "test": "node scripts/check-syntax.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^6.7.9",
