@@ -376,6 +376,62 @@ async function findOpenLicensedArchiveTrack(video) {
   return null;
 }
 
+
+async function findOpenLicensedCommonsTrack(video) {
+  const title = String(video.title || '').split(' - ')[0].trim();
+  const artist = String(video.artist || '').trim();
+  const queries = [title, [title, artist].filter(Boolean).join(' ')];
+  for (const query of [...new Set(queries)]) {
+    const params = new URLSearchParams({
+      action: 'query',
+      generator: 'search',
+      gsrsearch: query + ' filetype:audio',
+      gsrnamespace: '6',
+      gsrlimit: '15',
+      prop: 'imageinfo',
+      iiprop: 'url|extmetadata',
+      iiurlwidth: '0',
+      format: 'json',
+      formatversion: '2',
+    });
+    const data = await fetchJson('https://commons.wikimedia.org/w/api.php?' + params.toString(), {
+      headers: { 'Api-User-Agent': 'WhatsAppBot/1.0 (MP3 search; contact via bot owner)' },
+    }, 20000);
+    const pages = data && data.query && data.query.pages || [];
+    const wanted = normalizeMusicText(title);
+    const matches = pages.map((page) => {
+      const info = page.imageinfo && page.imageinfo[0];
+      const ext = info && info.extmetadata || {};
+      const licenseurl = ext.LicenseUrl && ext.LicenseUrl.value || '';
+      const licenseName = ext.LicenseShortName && ext.LicenseShortName.value || '';
+      const fileName = String(page.title || '').replace(/^File:/i, '');
+      const normalizedFile = normalizeMusicText(fileName.replace(/\.[^.]+$/, ''));
+      const allowed = archiveLicenseAllowed(licenseurl) ||
+        /public domain|cc0|cc by-sa|cc by(?:-|$)/i.test(licenseName);
+      const exact = normalizedFile === wanted;
+      const relevant = wanted && (normalizedFile.includes(wanted) || wanted.includes(normalizedFile));
+      return { page, info, ext, licenseurl, licenseName, fileName, exact, relevant, allowed };
+    }).filter((item) => item.info && item.allowed && item.relevant &&
+      /\.mp3$/i.test(item.fileName) && item.info.url);
+    matches.sort((a, b) => Number(b.exact) - Number(a.exact));
+    if (!matches.length) continue;
+    const item = matches[0];
+    const artistText = item.ext.Artist && item.ext.Artist.value || artist;
+    const dateText = item.ext.DateTimeOriginal && item.ext.DateTimeOriginal.value ||
+      item.ext.DateTime && item.ext.DateTime.value || '';
+    return {
+      id: item.page.pageid,
+      title: item.fileName.replace(/\.mp3$/i, ''),
+      artist: String(artistText).replace(/<[^>]*>/g, '').trim(),
+      year: (String(dateText).match(/\b\d{4}\b/) || [])[0] || '',
+      licenseurl: item.licenseurl || item.licenseName,
+      url: item.info.url,
+      sourceLink: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(item.page.title.replace(/ /g, '_')),
+    };
+  }
+  return null;
+}
+
 const activeHeroGames = new Map();
 const HERO_QUESTIONS = [
   { name: 'Miya', aliases: ['miya'], role: 'Marksman', lane: 'Gold Lane', clue: 'Semakin lama ia menjaga jarak, semakin sulit lawan mengejarnya.' },
@@ -712,7 +768,19 @@ module.exports = {
 
       try {
         await reply(`⏳ Memproses pilihan *${video.title}* dari YouTube...`);
-        const track = await findOpenLicensedArchiveTrack(video);
+        let track = null;
+        const providers = [
+          ['Internet Archive', findOpenLicensedArchiveTrack],
+          ['Wikimedia Commons', findOpenLicensedCommonsTrack],
+        ];
+        for (const [, searchProvider] of providers) {
+          try {
+            track = await searchProvider(video);
+            if (track) break;
+          } catch (providerError) {
+            log.warn('MP3 provider search failed:', providerError && providerError.message);
+          }
+        }
         if (!track) {
           await reply(
             `🎧 File MP3 berlisensi terbuka dengan judul yang cocok belum ditemukan.\n\nLagu tetap bisa didengarkan melalui YouTube:\n${video.url}`
