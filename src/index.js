@@ -164,6 +164,16 @@ async function onMessage(sock, msg) {
     }
   }
 
+  // Mode owner-only berlaku untuk AI, command, dan pilihan interaktif; moderasi anti-link tetap berjalan.
+  if (!isOwner && db.getSetting('bot_owner_only', '0') === '1') {
+    const isRequestingBot = text.startsWith(config.prefix) || isMentionedBot || isReplyToBot;
+    if (isRequestingBot) {
+      log.info(`BOT TERKUNCI: ${sender} mencoba menggunakan bot`);
+      return reply('🔒 Bot sedang dikunci oleh owner. Hanya owner yang dapat menggunakannya saat ini.');
+    }
+    return;
+  }
+
   // Masukan khusus owner untuk mengajari perilaku AI: uy: <aturan>
   if (isOwner && /^uy\s*:/i.test(text)) {
     const rule = text.replace(/^uy\s*:/i, '').trim();
@@ -209,12 +219,6 @@ async function onMessage(sock, msg) {
   if (!name) return;
 
   // --- GERBANG KEAMANAN ---
-
-  // Saat bot terkunci, semua perintah non-owner ditolak sebelum command apa pun diproses.
-  if (!isOwner && db.getSetting('bot_owner_only', '0') === '1') {
-    log.info(`BOT TERKUNCI: ${sender} mencoba ${config.prefix}${name}`);
-    return reply('🔒 Bot lagi dikunci, anjg! Tunggu sampai dibuka sama King Zen.');
-  }
 
   if (!isOwner && rateLimited(sender)) { log.warn(`Rate limit: ${sender}`); return; }
 
@@ -334,12 +338,7 @@ async function start() {
       }
 
       if (code === DisconnectReason.loggedOut) {
-        log.warn('Sesi di-logout / kedaluwarsa (401). Menghapus sesi lama agar bisa login ulang...');
-        try {
-          fs.rmSync(sessionDir, { recursive: true, force: true });
-          fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
-        } catch {}
-        setTimeout(() => start().catch((e) => { log.error('Gagal start ulang:', e); process.exit(1); }), 3_000);
+        log.error('WhatsApp melaporkan sesi logout (401). Folder session dipertahankan; tidak ada file login yang dihapus. Perlu pemeriksaan manual sebelum mencoba login ulang.');
         return;
       }
       if (code === DisconnectReason.connectionReplaced) {
