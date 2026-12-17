@@ -163,7 +163,7 @@ async function classifyIntent({ text, config, commandNames = [] }) {
     'Obrolan biasa, pertanyaan pengetahuan, candaan, dan percakapan bukan permintaan command: type chat.',
     'Jika maksudnya meminta fitur tetapi target/argumen penting tidak jelas: type clarify.',
     'Jangan menafsirkan angka atau jawaban singkat sebagai command kecuali konteks jelas.'
-  ].join('\\n');
+  ].join('\n');
   const provider = providers[0];
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
