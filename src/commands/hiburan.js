@@ -325,7 +325,7 @@ async function searchYouTubeVideos(query, limit = 5) {
 }
 
 function normalizeMusicText(value) {
-  return String(value || '').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
 function archiveLicenseAllowed(url) {
@@ -336,7 +336,7 @@ function archiveLicenseAllowed(url) {
 async function findOpenLicensedArchiveTrack(video) {
   const title = String(video.title || '').split(' - ')[0].trim();
   const artist = String(video.artist || '').trim();
-  const safe = (value) => value.replace(/[\"\\\\]/g, ' ').replace(/\\s+/g, ' ').trim();
+  const safe = (value) => value.replace(/[\"\\\\]/g, ' ').replace(/\s+/g, ' ').trim();
   const titleQuery = safe(title);
   const artistQuery = safe(artist);
   const terms = [
@@ -371,7 +371,7 @@ async function findOpenLicensedArchiveTrack(video) {
       return name.endsWith('.mp3') && !name.includes('__ia_thumb') && Number(file.size || 0) > 0 && Number(file.size || 0) <= 30 * 1024 * 1024;
     }).sort((a, b) => Number(a.size || 0) - Number(b.size || 0));
     if (!files.length) continue;
-    return { id: item.identifier, title: meta.title || item.title || title, artist: meta.creator || item.creator || artist, year: meta.year || item.year || (String(meta.date || item.date || '').match(/\\b\\d{4}\\b/) || [])[0] || '', licenseurl, url: 'https://archive.org/download/' + encodeURIComponent(item.identifier) + '/' + files[0].name.split('/').map(encodeURIComponent).join('/') };
+    return { id: item.identifier, title: meta.title || item.title || title, artist: meta.creator || item.creator || artist, year: meta.year || item.year || (String(meta.date || item.date || '').match(/\b\d{4}\b/) || [])[0] || '', licenseurl, url: 'https://archive.org/download/' + encodeURIComponent(item.identifier) + '/' + files[0].name.split('/').map(encodeURIComponent).join('/') };
   }
   return null;
 }
@@ -715,14 +715,14 @@ module.exports = {
         const track = await findOpenLicensedArchiveTrack(video);
         if (!track) {
           await reply(
-            `🎧 Audio unduhan resmi untuk pilihan ini belum tersedia di katalog musik yang terhubung.\n\nKamu tetap bisa mendengarkan lagu melalui YouTube:\n${video.url}`
+            `🎧 File MP3 berlisensi terbuka dengan judul yang cocok belum ditemukan.\n\nLagu tetap bisa didengarkan melalui YouTube:\n${video.url}`
           );
           return true;
         }
 
         const audio = await fetchBuffer(track.url, 60000, 30 * 1024 * 1024);
         if (!audio || audio.length < 1000) throw new Error('File MP3 kosong atau tidak valid');
-        const fileName = String(track.title || video.title || 'audio').replace(/[^\\w\\s-]/g, '').trim().slice(0, 80) || 'audio';
+        const fileName = String(track.title || video.title || 'audio').replace(/[^\w\s-]/g, '').trim().slice(0, 80) || 'audio';
         await reply('🎵 *' + track.title + '*\\n👤 ' + (track.artist || 'Artis tidak tercantum') + '\\n📅 ' + (track.year || 'Tahun tidak tercantum') + '\\n📜 Lisensi: ' + track.licenseurl + '\\n🔗 Sumber: https://archive.org/details/' + track.id);
         if (pending.asDocument) {
           await sock.sendMessage(jid, { document: audio, mimetype: 'audio/mpeg', fileName: fileName + '.mp3' }, { quoted: msg });
