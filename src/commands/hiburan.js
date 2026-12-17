@@ -10,7 +10,7 @@ const ffmpegPath = require('ffmpeg-static');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const config = require('../config');
 const db = require('../db');
-const { log, isParticipantAdmin } = require('../utils');
+const { log, isParticipantAdmin, getMessageContextInfo } = require('../utils');
 const aiService = require('../ai');
 
 const execFileAsync = promisify(execFile);
@@ -824,9 +824,7 @@ module.exports = {
         return false;
       }
 
-      const contextInfo = msg.message &&
-        msg.message.extendedTextMessage &&
-        msg.message.extendedTextMessage.contextInfo;
+      const contextInfo = getMessageContextInfo(msg);
       const quotedId = contextInfo && contextInfo.stanzaId;
       const text = msg.message && msg.message.extendedTextMessage &&
         msg.message.extendedTextMessage.text
@@ -969,8 +967,7 @@ module.exports = {
       if (!jid.endsWith('@g.us') || !text || text.startsWith(config.prefix)) return false;
       const game = activeHeroGames.get(jid);
       if (!game) return false;
-      const contextInfo = msg.message && msg.message.extendedTextMessage &&
-        msg.message.extendedTextMessage.contextInfo;
+      const contextInfo = getMessageContextInfo(msg);
       const quotedId = contextInfo && contextInfo.stanzaId;
       if (!quotedId || !game.promptMessageId || quotedId !== game.promptMessageId) return false;
       if (Date.now() >= game.expiresAt) {
@@ -1011,8 +1008,7 @@ module.exports = {
       if (!isGroup) return reply('Perintah ini hanya bisa digunakan di grup.');
       const game = activeHeroGames.get(jid);
       if (!game) return reply('Tidak ada ronde tebak hero yang sedang berjalan.');
-      const contextInfo = msg.message && msg.message.extendedTextMessage &&
-        msg.message.extendedTextMessage.contextInfo;
+      const contextInfo = getMessageContextInfo(msg);
       const quotedId = contextInfo && contextInfo.stanzaId;
       if (!quotedId || !game.promptMessageId || quotedId !== game.promptMessageId) {
         return reply('Balas pesan soal *tebak hero* yang sedang aktif dengan perintah *.nyerah* ya.');
