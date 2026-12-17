@@ -32,7 +32,10 @@ module.exports = {
   ai: {
     provider: (process.env.AI_PROVIDER || 'gemini').toLowerCase(),
     apiKey: process.env.AI_API_KEY || '',
-    model: process.env.AI_MODEL || '',
+    // Abaikan override model lama yang sudah tidak tersedia untuk pengguna baru.
+    model: process.env.AI_MODEL && process.env.AI_MODEL !== 'gemini-2.5-flash'
+      ? process.env.AI_MODEL
+      : 'gemini-3.5-flash-lite',
     baseUrl: process.env.AI_BASE_URL || '',
   },
 };
