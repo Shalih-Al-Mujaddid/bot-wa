@@ -105,7 +105,7 @@ async function renderBratSticker(text, size = 'big') {
   // termasuk kata panjang, tanpa terpotong di sisi kanvas.
   const makeLines = (value, currentSize) => {
     const maxChars = Math.max(3, Math.floor(maxWidth / (currentSize * 0.62)));
-    const words = value.replace(/\\s+/g, ' ').split(' ');
+    const words = value.replace(/\s+/g, ' ').split(' ');
     const result = [];
     let line = '';
     for (let word of words) {
