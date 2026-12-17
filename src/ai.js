@@ -147,6 +147,48 @@ async function requestCompatible(provider, system, history, userText, signal) {
   return answer;
 }
 
+async function classifyIntent({ text, config, commandNames = [] }) {
+  const providers = getProviders(config);
+  if (!providers.length || !String(text || '').trim()) return null;
+  const system = [
+    'Tugas: pahami pesan WhatsApp berbahasa manusia sehari-hari dan tentukan apakah pengguna bermaksud menjalankan salah satu perintah bot.',
+    'Pahami bahasa Indonesia informal, slang, singkatan, typo, variasi susunan kata, dan maksud tersirat. Jangan bergantung pada frasa contoh tertentu.',
+    'Daftar command yang benar-benar tersedia: ' + commandNames.join(', '),
+    'Balas HANYA JSON valid tanpa markdown dengan salah satu bentuk:',
+    '{"type":"command","name":"nama_command","args":["argumen"]}',
+    '{"type":"chat"}',
+    '{"type":"clarify","question":"pertanyaan singkat"}',
+    'Pilih command hanya jika maksudnya cukup jelas dan command memang ada pada daftar. Jangan mengarang command atau argumen.',
+    'Jangan menjalankan tindakan owner/admin/moderasi, perubahan akses, atau tindakan yang berdampak pada orang lain melalui interpretasi bahasa alami. Untuk maksud seperti itu pilih chat agar pengguna memakai perintah eksplisit.',
+    'Obrolan biasa, pertanyaan pengetahuan, candaan, dan percakapan bukan permintaan command: type chat.',
+    'Jika maksudnya meminta fitur tetapi target/argumen penting tidak jelas: type clarify.',
+    'Jangan menafsirkan angka atau jawaban singkat sebagai command kecuali konteks jelas.'
+  ].join('\\n');
+  const provider = providers[0];
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
+  try {
+    const raw = provider.type === 'gemini'
+      ? await requestGemini(provider, system, [], String(text).slice(0, 1200), controller.signal)
+      : await requestCompatible(provider, system, [], String(text).slice(0, 1200), controller.signal);
+    const cleaned = raw.replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '').trim();
+    const parsed = JSON.parse(cleaned);
+    if (parsed.type === 'command' && commandNames.includes(String(parsed.name || '').toLowerCase())) {
+      const args = Array.isArray(parsed.args) ? parsed.args.map((v) => String(v).slice(0, 200)).slice(0, 10) : [];
+      return { type: 'command', name: String(parsed.name).toLowerCase(), args };
+    }
+    if (parsed.type === 'clarify' && typeof parsed.question === 'string') {
+      return { type: 'clarify', question: parsed.question.slice(0, 300) };
+    }
+    return { type: 'chat' };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
 async function ask({ text, jid, config, db, authority = 'public', groupContext = [], trigger = 'reply' }) {
   const providers = getProviders(config);
   if (!providers.length) throw new Error('Belum ada API key AI yang diatur');
@@ -255,4 +297,4 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
   }
 }
 
-module.exports = { ask, getRules, getProviders };
+module.exports = { ask, getRules, getProviders, classifyIntent };
