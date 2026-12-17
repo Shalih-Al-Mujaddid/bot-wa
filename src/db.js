@@ -5,7 +5,26 @@ const Database = require('better-sqlite3');
 const config = require('./config');
 
 fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
-const db = new Database(path.join(config.dataDir, 'bot.db'));
+
+// Migrasi satu kali dari lokasi data lama saat DATA_DIR dipindahkan ke Persistent Volume.
+// Sumber tidak pernah dihapus; jika tidak ditemukan, database baru dibuat normal.
+const legacyDataDir = path.resolve(process.env.LEGACY_DATA_DIR || path.join(__dirname, '..', 'data'));
+const targetDbPath = path.join(config.dataDir, 'bot.db');
+const legacyDbPath = path.join(legacyDataDir, 'bot.db');
+if (path.resolve(config.dataDir) !== legacyDataDir && !fs.existsSync(targetDbPath) && fs.existsSync(legacyDbPath)) {
+  for (const suffix of ['', '-wal', '-shm']) {
+    const source = legacyDbPath + suffix;
+    if (fs.existsSync(source)) fs.copyFileSync(source, targetDbPath + suffix);
+  }
+  const legacySession = path.join(legacyDataDir, 'session');
+  const targetSession = path.join(config.dataDir, 'session');
+  if (fs.existsSync(legacySession) && !fs.existsSync(targetSession)) {
+    fs.cpSync(legacySession, targetSession, { recursive: true });
+  }
+  console.info('[DATA] Data lama disalin ke DATA_DIR baru; sumber tetap dipertahankan.');
+}
+if (process.platform !== 'win32') { try { fs.chmodSync(config.dataDir, 0o700); } catch {} }
+const db = new Database(targetDbPath);
 db.pragma('journal_mode = WAL'); // aman dibaca CLI/API saat bot berjalan
 db.pragma('synchronous = NORMAL');
 
@@ -42,6 +61,14 @@ CREATE TABLE IF NOT EXISTS group_mutes (
   until_ms INTEGER NOT NULL,
   PRIMARY KEY (group_jid, number)
 );
+CREATE TABLE IF NOT EXISTS ai_history (
+  conversation_key TEXT NOT NULL,
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  role TEXT NOT NULL CHECK(role IN ('user','model')),
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_ai_history_conversation ON ai_history(conversation_key, seq);
 CREATE TABLE IF NOT EXISTS group_settings (
   jid        TEXT PRIMARY KEY,
   antilink   INTEGER NOT NULL DEFAULT 0,
@@ -85,6 +112,9 @@ const q = {
       points = MAX(0, game_points.points + excluded.points),
       updated_at = datetime('now')`),
   topGameScores: db.prepare('SELECT number, name, points, wins FROM game_points WHERE group_jid = ? ORDER BY points DESC, wins DESC, name COLLATE NOCASE ASC LIMIT ?'),
+  getAiHistory: db.prepare('SELECT role, content FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?'),
+  addAiHistory: db.prepare('INSERT INTO ai_history (conversation_key, role, content) VALUES (?, ?, ?)'),
+  trimAiHistory: db.prepare('DELETE FROM ai_history WHERE conversation_key = ? AND seq NOT IN (SELECT seq FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?)'),
   setGrp: db.prepare(`INSERT INTO group_settings (jid, antilink, welcome, updated_at)
     VALUES (?, ?, ?, datetime('now'))
     ON CONFLICT(jid) DO UPDATE SET antilink = excluded.antilink, welcome = excluded.welcome, updated_at = datetime('now')`),
@@ -111,6 +141,15 @@ module.exports = {
     return row ? row.value : def;
   },
   setSetting: (k, v) => { q.setSet.run(String(k), String(v)); },
+  getAiHistory: (key, limit = 12) => q.getAiHistory.all(String(key), Math.max(2, Math.min(30, Number(limit) || 12))).reverse(),
+  saveAiExchange: (key, userText, assistantText, limit = 12) => {
+    const save = db.transaction(() => {
+      q.addAiHistory.run(String(key), 'user', String(userText).slice(0, 4000));
+      q.addAiHistory.run(String(key), 'model', String(assistantText).slice(0, 4000));
+      q.trimAiHistory.run(String(key), String(key), Math.max(2, Math.min(30, Number(limit) || 12)));
+    });
+    save();
+  },
   getAiRules: () => {
     try {
       const value = JSON.parse(q.getSet.get('ai_owner_rules')?.value || '[]');

@@ -18,13 +18,13 @@ const db = require('./db');
 const { commands } = require('./commands');
 const { startAdminApi } = require('./adminApi');
 const ai = require('./ai');
-const { log, getSenderNumber, extractText, toNum, jidToNumber, isParticipantAdmin } = require('./utils');
+const { log, getSenderNumber, extractText, getMessageContextInfo, toNum, jidToNumber, isParticipantAdmin } = require('./utils');
 
 // Muat prefix tersimpan dari SQLite jika ada
 const savedPrefix = db.getSetting('prefix');
 if (savedPrefix) config.prefix = savedPrefix;
 
-const LINK_REGEX = /(?:https?:\/\/|www\.|(?:chat\.)?whatsapp\.com(?:\/|\b)|wa\.me\/|t\.me\/|telegram\.me\/|(?:[a-z0-9-]+\.)+(?:com|net|org|id|co|io|me|app|gg|dev|xyz|site|online|store|info|biz)(?:[/:?#][^\s]*)?)/i;
+const LINK_REGEX = /(?:https?:\/\/|hxxps?:\/\/|www\.|(?:chat\.)?whatsapp\.(?:com|net)(?:\/|\b)|whatsapp\.com\/(?:channel|channel\/|invite|business)|wa\.me\/(?:channel\/)?|t\.me\/|telegram\.me\/|(?:[a-z0-9-]+\.)+(?:com|net|org|id|co|io|me|app|gg|dev|xyz|site|online|store|info|biz|top|live|link)(?:[/:?#][^\s]*)?)/i;
 
 // ---------- Validasi konfigurasi ----------
 if (config.owners.length === 0) {
@@ -51,6 +51,8 @@ const runtime = {
 // ---------- Rate limit (anti flood), owner dikecualikan ----------
 const hits = new Map();
 const pendingPlay = new Map();
+// Konteks obrolan grup sementara agar AI memahami suasana tanpa membalas setiap pesan.
+const groupChatContext = new Map();
 function rateLimited(sender) {
   const now = Date.now();
   const arr = (hits.get(sender) || []).filter((t) => now - t < config.rateLimit.windowMs);
@@ -95,15 +97,18 @@ async function onMessage(sock, msg) {
   const reply = (t) => sock.sendMessage(jid, { text: t }, { quoted: msg });
 
   // Bot hanya memproses pesan yang me-reply pesan milik bot sendiri.
-  const contextInfo = msg.message && msg.message.extendedTextMessage &&
-    msg.message.extendedTextMessage.contextInfo;
+  const contextInfo = getMessageContextInfo(msg);
   const quotedParticipant = contextInfo && contextInfo.participant;
+  const normalizeJid = (value) => String(value || '').toLowerCase().replace(/:\\d+(?=@)/, '');
   const botJids = [sock.user && sock.user.id, sock.user && sock.user.lid]
-    .filter(Boolean).map((value) => String(value).split(':')[0].toLowerCase());
-  const quotedSender = quotedParticipant ? String(quotedParticipant).split(':')[0].toLowerCase() : '';
+    .filter(Boolean).map(normalizeJid);
+  const quotedSender = normalizeJid(quotedParticipant);
   const isReplyToBot = Boolean(contextInfo && contextInfo.stanzaId && quotedSender && botJids.includes(quotedSender));
+  const mentionedJids = (contextInfo && Array.isArray(contextInfo.mentionedJid) ? contextInfo.mentionedJid : [])
+    .map(normalizeJid);
+  const isMentionedBot = botJids.some((botJid) => mentionedJids.includes(botJid));
 
-  // Perintah ber-prefix boleh dijalankan tanpa reply. Pesan biasa tetap wajib reply ke bot.
+  // Di grup, AI publik hanya merespons jika bot di-mention atau pesan me-reply bot.
 
   // --- PILIHAN AUDIO AUDIUS ---
   if (/^[1-5]$/.test(text) && msg.message &&
@@ -127,34 +132,61 @@ async function onMessage(sock, msg) {
 
 
   // --- ANTILINK GRUP ---
-  const linkCheckText = text.replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s*(?:\[.\]|\(\.\)|\{dot\})\s*/gi, '.');
+  const linkCheckText = text
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\s*(?:\[\.\]|\(\.\)|\{dot\})\s*/gi, '.')
+    .replace(/\s+\(dot\)\s+/gi, '.');
   if (isGroup && !msg.key.fromMe && linkCheckText && LINK_REGEX.test(linkCheckText)) {
     const gs = db.getGroupSettings(jid);
     if (gs.antilink) {
       try {
         const meta = await sock.groupMetadata(jid);
         const senderNum = getSenderNumber(msg, sock);
-        const isSenderAdmin = isParticipantAdmin(meta.participants, msg.key.participant, senderNum);
         const isBotOwner = senderNum && config.owners.includes(senderNum);
         const isBotAdmin =
           isParticipantAdmin(meta.participants, sock.user && sock.user.id, jidToNumber(sock.user && sock.user.id)) ||
           isParticipantAdmin(meta.participants, sock.user && sock.user.lid, '');
-        if (!isSenderAdmin && !isBotOwner && isBotAdmin) {
+        // Berlaku untuk anggota publik maupun whitelist, termasuk admin grup.
+        // Owner bot dikecualikan agar tetap bisa mengelola grup.
+        if (!isBotOwner && isBotAdmin) {
           await sock.sendMessage(jid, { delete: msg.key });
           const targetMention = msg.key.participant || msg.key.remoteJid;
           await sock.sendMessage(jid, {
-            text: `🛡️ @${targetMention.split('@')[0].split(':')[0]}, tautan tidak diperbolehkan di grup ini!`,
+            text: '🛡️ @' + targetMention.split('@')[0].split(':')[0] + ', tautan grup/saluran tidak diperbolehkan di grup ini. Pesan dihapus otomatis.',
             mentions: [targetMention],
           });
           return;
-        } else if (!isSenderAdmin && !isBotOwner && !isBotAdmin) {
-          await reply('⚠️ Antilink aktif, tetapi bot belum menjadi admin grup sehingga tidak bisa menghapus tautan. Jadikan bot admin terlebih dahulu.');
+        } else if (!isBotOwner && !isBotAdmin) {
+          log.warn('Antilink aktif di ' + jid + ', tetapi bot bukan admin; pesan tautan dari ' + senderNum + ' tidak dapat dihapus.');
           return;
         }
       } catch (e) {
         log.warn('Antilink check gagal:', e && e.message);
       }
     }
+  }
+
+  // Mode owner-only berlaku untuk AI, command, dan pilihan interaktif; moderasi anti-link tetap berjalan.
+  if (!isOwner && db.getSetting('bot_owner_only', '0') === '1') {
+    const isRequestingBot = text.startsWith(config.prefix) || isMentionedBot || isReplyToBot;
+    if (isRequestingBot) {
+      log.info(`BOT TERKUNCI: ${sender} mencoba menggunakan bot`);
+      return reply('🔒 Bot sedang dikunci oleh owner. Hanya owner yang dapat menggunakannya saat ini.');
+    }
+    return;
+  }
+
+  // Simpan konteks chat grup secara sementara. AI tetap diam kecuali ada reply ke pesannya.
+  if (isGroup && text && !text.startsWith(config.prefix) && !msg.key.fromMe) {
+    const recent = groupChatContext.get(jid) || [];
+    recent.push({
+      name: String(msg.pushName || 'Anggota').slice(0, 40),
+      jid: msg.key.participant || msg.key.remoteJid || '',
+      number: sender,
+      text: text.slice(0, 500),
+    });
+    if (recent.length > 12) recent.splice(0, recent.length - 12);
+    groupChatContext.set(jid, recent);
   }
 
   // Masukan khusus owner untuk mengajari perilaku AI: uy: <aturan>
@@ -172,11 +204,24 @@ async function onMessage(sock, msg) {
     if (handled) return;
   }
 
-  // Semua pesan biasa (termasuk jawaban game) wajib berupa reply ke pesan bot.
+  // AI hanya merespons jika pesan secara langsung me-reply pesan bot; mention saja tidak cukup.
   if (!text.startsWith(config.prefix)) {
-    if (!isReplyToBot || !text || !isWhitelisted || !config.ai.apiKey) return;
+    if (!text || !config.ai.apiKey) return;
+    let authority = isOwner ? 'owner' : 'public';
+    if (isGroup) {
+      if (!isOwner) {
+        try {
+          const meta = await sock.groupMetadata(jid);
+          if (isParticipantAdmin(meta.participants, msg.key.participant, sender)) authority = 'admin';
+        } catch (e) { log.warn('Gagal menentukan peran admin untuk AI:', e && e.message); }
+      }
+      if (!isReplyToBot) return;
+    } else if (!isOwner && (!isWhitelisted || !isReplyToBot)) {
+      return;
+    }
+    if (!isOwner && rateLimited(sender)) return;
     try {
-      const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db });
+      const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, groupContext: isGroup ? (groupChatContext.get(jid) || []) : [] });
       return reply(answer);
     } catch (e) {
       log.warn('AI gagal menjawab:', e && e.message);
@@ -189,12 +234,6 @@ async function onMessage(sock, msg) {
   if (!name) return;
 
   // --- GERBANG KEAMANAN ---
-
-  // Saat bot terkunci, semua perintah non-owner ditolak sebelum command apa pun diproses.
-  if (!isOwner && db.getSetting('bot_owner_only', '0') === '1') {
-    log.info(`BOT TERKUNCI: ${sender} mencoba ${config.prefix}${name}`);
-    return reply('🔒 Bot lagi dikunci, anjg! Tunggu sampai dibuka sama King Zen.');
-  }
 
   if (!isOwner && rateLimited(sender)) { log.warn(`Rate limit: ${sender}`); return; }
 
@@ -235,7 +274,10 @@ async function onMessage(sock, msg) {
   }
 
   log.info(`OK       ${sender}${isOwner ? ' (owner)' : isWhitelisted ? '' : ' (publik)'} -> ${config.prefix}${name}`);
-  await cmd.run({ sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply, pendingPlay });
+  await cmd.run({
+    sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply, pendingPlay,
+    groupContext: isGroup ? (groupChatContext.get(jid) || []) : [],
+  });
 }
 
 // ---------- Koneksi WhatsApp ----------
@@ -314,12 +356,7 @@ async function start() {
       }
 
       if (code === DisconnectReason.loggedOut) {
-        log.warn('Sesi di-logout / kedaluwarsa (401). Menghapus sesi lama agar bisa login ulang...');
-        try {
-          fs.rmSync(sessionDir, { recursive: true, force: true });
-          fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
-        } catch {}
-        setTimeout(() => start().catch((e) => { log.error('Gagal start ulang:', e); process.exit(1); }), 3_000);
+        log.error('WhatsApp melaporkan sesi logout (401). Folder session dipertahankan; tidak ada file login yang dihapus. Perlu pemeriksaan manual sebelum mencoba login ulang.');
         return;
       }
       if (code === DisconnectReason.connectionReplaced) {

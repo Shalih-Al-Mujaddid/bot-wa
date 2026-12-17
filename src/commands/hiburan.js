@@ -10,7 +10,8 @@ const ffmpegPath = require('ffmpeg-static');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const config = require('../config');
 const db = require('../db');
-const { log } = require('../utils');
+const { log, isParticipantAdmin, getMessageContextInfo, getTargetJids, jidToNumber, normalizeNumber } = require('../utils');
+const aiService = require('../ai');
 
 const execFileAsync = promisify(execFile);
 
@@ -83,47 +84,74 @@ function wrapText(text, maxCharsPerLine) {
 }
 
 async function renderBratSticker(text, size = 'big') {
-  const clean = text.trim().slice(0, 180);
+  const clean = String(text || '').trim().slice(0, 180);
   if (!clean) throw new Error('Teks stiker kosong');
 
-  const len = clean.length;
   const big = size === 'big';
-  let fontSize = big
-    ? (len <= 8 ? 124 : len <= 16 ? 104 : len <= 28 ? 84 : len <= 50 ? 68 : 54)
-    : (len <= 8 ? 72 : len <= 16 ? 62 : len <= 28 ? 52 : len <= 50 ? 42 : 34);
+  const initialFontSize = big
+    ? (clean.length <= 8 ? 124 : clean.length <= 16 ? 104 : clean.length <= 28 ? 84 : clean.length <= 50 ? 68 : 54)
+    : (clean.length <= 8 ? 76 : clean.length <= 16 ? 64 : clean.length <= 28 ? 54 : clean.length <= 50 ? 44 : 36);
 
-  let maxChars = Math.max(5, Math.floor(456 / (fontSize * 0.58)));
-  let lines = wrapText(clean, maxChars).slice(0, 8);
-  const minFontSize = big ? 28 : 20;
-  while (lines.length > 5 && fontSize > minFontSize) {
-    fontSize = Math.max(minFontSize, fontSize - 4);
-    maxChars = Math.max(5, Math.floor(456 / (fontSize * 0.58)));
-    lines = wrapText(clean, maxChars);
+  const left = 28;
+  const right = 28;
+  const top = 24;
+  const bottom = 24;
+  const maxWidth = 512 - left - right;
+  const minFontSize = 18;
+  let fontSize = initialFontSize;
+  let lines = [];
+
+  // Perkiraan lebar huruf tebal agar teks otomatis mengecil dan membungkus,
+  // termasuk kata panjang, tanpa terpotong di sisi kanvas.
+  const makeLines = (value, currentSize) => {
+    const maxChars = Math.max(3, Math.floor(maxWidth / (currentSize * 0.62)));
+    const words = value.replace(/\s+/g, ' ').split(' ');
+    const result = [];
+    let line = '';
+    for (let word of words) {
+      while (word.length > maxChars) {
+        const piece = word.slice(0, maxChars);
+        word = word.slice(maxChars);
+        if (line) { result.push(line); line = ''; }
+        result.push(piece);
+      }
+      if (!word) continue;
+      const candidate = line ? line + ' ' + word : word;
+      if (candidate.length <= maxChars) line = candidate;
+      else { if (line) result.push(line); line = word; }
+    }
+    if (line) result.push(line);
+    return result;
+  };
+
+  for (; fontSize >= minFontSize; fontSize -= 2) {
+    lines = makeLines(clean, fontSize);
+    const lineHeight = Math.round(fontSize * 1.12);
+    if (lines.length <= 7 && top + fontSize + (lines.length - 1) * lineHeight <= 512 - bottom) break;
   }
-
-  // Keep every line and scale down further only if needed to fit the canvas.
-  while (lines.length > 5 && fontSize > 16) {
-    fontSize -= 2;
-    maxChars = Math.max(5, Math.floor(456 / (fontSize * 0.58)));
-    lines = wrapText(clean, maxChars);
+  if (fontSize < minFontSize) {
+    fontSize = minFontSize;
+    lines = makeLines(clean, fontSize);
   }
+  if (!lines.length) lines = [clean.slice(0, 24)];
 
-  const lineHeight = Math.round(fontSize * 1.08);
-  // Start near the top-left corner, with a small safe margin.
-  const leftMargin = 28;
-  const firstBaseline = Math.round(24 + fontSize * 0.9);
-  const tspans = lines
-    .map((line, index) => `<tspan x="${leftMargin}" y="${firstBaseline + index * lineHeight}">${escapeXml(line)}</tspan>`)
-    .join('');
+  const lineHeight = Math.round(fontSize * 1.04);
+  const firstBaseline = top + fontSize;
+  const tspans = lines.map((line, index) =>
+    `<tspan x="${left}" y="${firstBaseline + index * lineHeight}">${escapeXml(line)}</tspan>`
+  ).join('');
 
-  const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">
-    <rect width="512" height="512" fill="#ffffff"/>
-    <text text-anchor="start" font-family="Arial Black, Impact, Arial, Helvetica, sans-serif" font-weight="900"
-      font-size="${fontSize}" fill="#000000" stroke="#000000" stroke-width="6"
-      stroke-linejoin="round" paint-order="stroke fill">${tspans}</text>
+  // Gaya referensi Pinterest: bidang abu-abu sangat muda, teks hitam,
+  // sans-serif condensed, rata kiri, dan rapat seperti meme tipografi.
+  const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+    <rect width="512" height="512" fill="#F3F3F3"/>
+    <text text-anchor="start" font-family="DejaVu Sans Condensed, Liberation Sans Narrow, Arial, sans-serif"
+      font-stretch="condensed" font-weight="400" font-size="${fontSize}" fill="#111111"
+      stroke="#111111" stroke-width="0.35" stroke-linejoin="round"
+      paint-order="stroke fill">${tspans}</text>
   </svg>`;
 
-  return sharp(Buffer.from(svg)).webp({ quality: 95 }).toBuffer();
+  return sharp(Buffer.from(svg)).webp({ quality: 96, effort: 6 }).toBuffer();
 }
 
 async function sendBratSticker({ sock, msg, jid, args, reply, size }) {
@@ -605,6 +633,113 @@ function getHeroMention(msg, sender) {
   return (msg.key && msg.key.participant) || (sender ? `${sender}@s.whatsapp.net` : '');
 }
 
+function normalizePersonName(value) {
+  return String(value || '').toLowerCase().normalize('NFKD')
+    .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+}
+
+function resolveAiGroupTarget(targetText, msg, participants, groupContext, botJids = []) {
+  const direct = getTargetJids(msg, [], participants);
+  const normalizedBotIds = new Set(botJids.filter(Boolean).map((v) => String(v).split('@')[0].split(':')[0]));
+  if (direct.length) {
+    const directJid = direct[0];
+    const directId = String(directJid).split('@')[0].split(':')[0];
+    if (normalizedBotIds.has(directId)) {
+      // Balasan ke pesan AI bukan target moderasi; lanjutkan pencarian berdasarkan nama.
+    } else {
+    const participant = participants.find((p) => p && [p.id, p.lid, p.phoneNumber, p.jid]
+      .some((v) => v && String(v).split('@')[0].split(':')[0] === String(directJid).split('@')[0].split(':')[0]));
+    if (participant) return participant;
+    }
+  }
+
+  const wanted = normalizePersonName(targetText);
+  if (!wanted) return null;
+  const recent = (groupContext || []).filter((item) => normalizePersonName(item.name) === wanted);
+  const identities = [...new Map(recent.map((item) => [item.number || item.jid, item])).values()];
+  if (identities.length !== 1) return null;
+  const match = identities[0];
+  return participants.find((p) => p && [p.id, p.lid, p.phoneNumber, p.jid]
+    .some((v) => {
+      if (!v) return false;
+      const raw = String(v);
+      return (match.jid && raw.split('@')[0].split(':')[0] === String(match.jid).split('@')[0].split(':')[0]) ||
+        (match.number && (jidToNumber(raw) === match.number || normalizeNumber(raw) === match.number));
+    })) || null;
+}
+
+async function runOwnerAiAction({ prompt, sock, msg, jid, isOwner, isGroup, groupMeta, groupContext, reply }) {
+  if (!isOwner) return false;
+  const match = String(prompt || '').trim().match(/^(?:tolong\\s+)?(mute|bisukan|unmute|buka\\s+mute|kick|keluarkan)\\s+(.+?)(?:\\s+(\\d{1,3})(m|h|d))?$/i);
+  if (!match) return false;
+  if (!isGroup) {
+    await reply('Perintah moderasi lewat AI hanya bisa dipakai di grup.');
+    return true;
+  }
+
+  const action = match[1].toLowerCase();
+  const targetText = match[2].replace(/^@/, '').trim();
+  const durationAmount = Number(match[3] || 10);
+  const durationUnit = (match[4] || 'm').toLowerCase();
+  const ms = durationAmount * (durationUnit === 'm' ? 60_000 : durationUnit === 'h' ? 3_600_000 : 86_400_000);
+  if (['mute', 'bisukan'].includes(action) && (!Number.isSafeInteger(durationAmount) || durationAmount < 1 || ms > 86_400_000)) {
+    await reply('Durasi mute maksimal 24 jam. Contoh: .ai mute zen 10m');
+    return true;
+  }
+
+  const participants = groupMeta && groupMeta.participants || [];
+  const target = resolveAiGroupTarget(targetText, msg, participants, groupContext, [sock.user && sock.user.id, sock.user && sock.user.lid]);
+  if (!target) {
+    await reply('Aku belum bisa memastikan orang yang dimaksud. Tag orangnya langsung atau gunakan nama yang pernah muncul di chat grup.');
+    return true;
+  }
+  const targetJid = target.id || target.jid || target.lid;
+  const replyMention = (text) => sock.sendMessage(jid, { text, mentions: [targetJid] }, { quoted: msg });
+  const number = normalizeNumber(target.phoneNumber) || jidToNumber(targetJid) || normalizeNumber(targetJid);
+  if (!targetJid || !number) {
+    await reply('Nomor WhatsApp target tidak tersedia, jadi perintah tidak dijalankan.');
+    return true;
+  }
+  const botJid = sock.user && sock.user.id;
+  const isBot = [botJid, sock.user && sock.user.lid].some((v) =>
+    v && String(v).split('@')[0].split(':')[0] === String(targetJid).split('@')[0].split(':')[0]);
+  const targetAdmin = target.admin === 'admin' || target.admin === 'superadmin';
+  if (isBot || config.owners.includes(number) || targetAdmin) {
+    await reply('Target itu bot, owner, atau admin grup. Aku tidak akan menjalankan tindakan tersebut.');
+    return true;
+  }
+
+  if (['kick', 'keluarkan'].includes(action)) {
+    const botAdmin = isParticipantAdmin(participants, botJid, jidToNumber(botJid)) ||
+      isParticipantAdmin(participants, sock.user && sock.user.lid, '');
+    if (!botAdmin) {
+      await reply('Bot harus menjadi admin grup dulu untuk mengeluarkan anggota.');
+      return true;
+    }
+    await sock.groupParticipantsUpdate(jid, [targetJid], 'remove');
+    await replyMention(`Sudah, @${number} dikeluarkan dari grup.`);
+    return true;
+  }
+
+  if (['unmute', 'buka mute'].includes(action)) {
+    const changed = db.clearGroupMute(jid, number);
+    if (changed) await replyMention(`Mute @${number} sudah dibuka.`);
+    else await reply('Orang itu tidak sedang di-mute.');
+    return true;
+  }
+
+  const botAdmin = isParticipantAdmin(participants, botJid, jidToNumber(botJid)) ||
+    isParticipantAdmin(participants, sock.user && sock.user.lid, '');
+  if (!botAdmin) {
+    await reply('Bot harus menjadi admin grup agar bisa menghapus pesan anggota yang di-mute.');
+    return true;
+  }
+  db.setGroupMute(jid, number, Date.now() + ms);
+  const unit = durationUnit === 'm' ? 'menit' : durationUnit === 'h' ? 'jam' : 'hari';
+  await replyMention(`Sip, @${number} di-mute selama ${durationAmount} ${unit}.`);
+  return true;
+}
+
 module.exports = {
   s: {
     category: 'hiburan',
@@ -719,15 +854,39 @@ module.exports = {
     category: 'hiburan',
     owner: false,
     desc: (p) => `Tanya AI → ${p}ai pertanyaan`,
-    async run({ args, reply }) {
+    async run({ args, reply, sock, jid, sender, isOwner, isGroup, msg, groupMeta, groupContext }) {
       const prompt = args.join(' ').trim();
       if (!prompt) return reply(`Format: ${config.prefix}ai <pertanyaan>`);
+      let actionGroupMeta = groupMeta;
+      if (isOwner && isGroup && !actionGroupMeta) {
+        try { actionGroupMeta = await sock.groupMetadata(jid); }
+        catch (e) { log.warn('Gagal mengambil metadata untuk perintah AI owner:', e && e.message); }
+      }
+      if (await runOwnerAiAction({ prompt, sock, msg, jid, isOwner, isGroup, groupMeta: actionGroupMeta, groupContext, reply })) return;
+      let authority = isOwner ? 'owner' : 'public';
+      if (isGroup && !isOwner) {
+        try {
+          const meta = await sock.groupMetadata(jid);
+          if (isParticipantAdmin(meta.participants, msg && msg.key && msg.key.participant, sender)) {
+            authority = 'admin';
+          }
+        } catch (e) {
+          log.warn('Gagal menentukan peran admin untuk command AI:', e && e.message);
+        }
+      }
       try {
-        const answer = await askAi(prompt);
+        const answer = await aiService.ask({
+          text: prompt,
+          jid: isGroup ? `${jid}:${sender}` : jid,
+          config,
+          db,
+          authority,
+          trigger: 'command',
+        });
         return reply(answer.slice(0, 3500));
       } catch (e) {
-        log.error('AI error:', e && e.message);
-        return reply(`❌ ${e.message || 'Gagal menghubungi layanan AI.'}`);
+        log.error('AI command error:', e && e.message);
+        return reply('⚠️ AI sedang mengalami kendala. Coba lagi sebentar ya.');
       }
     },
   },
@@ -778,9 +937,7 @@ module.exports = {
         return false;
       }
 
-      const contextInfo = msg.message &&
-        msg.message.extendedTextMessage &&
-        msg.message.extendedTextMessage.contextInfo;
+      const contextInfo = getMessageContextInfo(msg);
       const quotedId = contextInfo && contextInfo.stanzaId;
       const text = msg.message && msg.message.extendedTextMessage &&
         msg.message.extendedTextMessage.text
@@ -923,8 +1080,7 @@ module.exports = {
       if (!jid.endsWith('@g.us') || !text || text.startsWith(config.prefix)) return false;
       const game = activeHeroGames.get(jid);
       if (!game) return false;
-      const contextInfo = msg.message && msg.message.extendedTextMessage &&
-        msg.message.extendedTextMessage.contextInfo;
+      const contextInfo = getMessageContextInfo(msg);
       const quotedId = contextInfo && contextInfo.stanzaId;
       if (!quotedId || !game.promptMessageId || quotedId !== game.promptMessageId) return false;
       if (Date.now() >= game.expiresAt) {
@@ -965,8 +1121,7 @@ module.exports = {
       if (!isGroup) return reply('Perintah ini hanya bisa digunakan di grup.');
       const game = activeHeroGames.get(jid);
       if (!game) return reply('Tidak ada ronde tebak hero yang sedang berjalan.');
-      const contextInfo = msg.message && msg.message.extendedTextMessage &&
-        msg.message.extendedTextMessage.contextInfo;
+      const contextInfo = getMessageContextInfo(msg);
       const quotedId = contextInfo && contextInfo.stanzaId;
       if (!quotedId || !game.promptMessageId || quotedId !== game.promptMessageId) {
         return reply('Balas pesan soal *tebak hero* yang sedang aktif dengan perintah *.nyerah* ya.');
