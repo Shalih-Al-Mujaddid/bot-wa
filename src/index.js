@@ -217,7 +217,7 @@ async function onMessage(sock, msg) {
 
   // Pahami maksud pesan dengan model AI, bukan daftar frasa/regex yang kaku.
   // Hanya command yang terdaftar yang boleh dipanggil; hak akses tetap diperiksa di sini.
-  if (text && !text.startsWith(config.prefix)) {
+  if (text && !text.startsWith(config.prefix) && (!isGroup || isReplyToBot || isMentionedBot)) {
     const intent = await ai.classifyIntent({
       text,
       config,
