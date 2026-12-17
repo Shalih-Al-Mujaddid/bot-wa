@@ -102,8 +102,11 @@ async function onMessage(sock, msg) {
     .filter(Boolean).map((value) => String(value).split(':')[0].toLowerCase());
   const quotedSender = quotedParticipant ? String(quotedParticipant).split(':')[0].toLowerCase() : '';
   const isReplyToBot = Boolean(contextInfo && contextInfo.stanzaId && quotedSender && botJids.includes(quotedSender));
+  const mentionedJids = (contextInfo && Array.isArray(contextInfo.mentionedJid) ? contextInfo.mentionedJid : [])
+    .map((value) => String(value).split(':')[0].toLowerCase());
+  const isMentionedBot = botJids.some((botJid) => mentionedJids.includes(botJid));
 
-  // Perintah ber-prefix boleh dijalankan tanpa reply. Pesan biasa tetap wajib reply ke bot.
+  // Di grup, AI publik hanya merespons jika bot di-mention atau pesan me-reply bot.
 
   // --- PILIHAN AUDIO AUDIUS ---
   if (/^[1-5]$/.test(text) && msg.message &&
@@ -172,11 +175,24 @@ async function onMessage(sock, msg) {
     if (handled) return;
   }
 
-  // Semua pesan biasa (termasuk jawaban game) wajib berupa reply ke pesan bot.
+  // AI grup: mention/reply untuk semua anggota. Chat pribadi tetap dibatasi untuk owner/member terdaftar.
   if (!text.startsWith(config.prefix)) {
-    if (!isReplyToBot || !text || !isWhitelisted || !config.ai.apiKey) return;
+    if (!text || !config.ai.apiKey) return;
+    let authority = isOwner ? 'owner' : 'public';
+    if (isGroup) {
+      if (!isMentionedBot && !isReplyToBot) return;
+      if (!isOwner) {
+        try {
+          const meta = await sock.groupMetadata(jid);
+          if (isParticipantAdmin(meta.participants, msg.key.participant, sender)) authority = 'admin';
+        } catch (e) { log.warn('Gagal menentukan peran admin untuk AI:', e && e.message); }
+      }
+    } else if (!isOwner && (!isWhitelisted || !isReplyToBot)) {
+      return;
+    }
+    if (!isOwner && rateLimited(sender)) return;
     try {
-      const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db });
+      const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority });
       return reply(answer);
     } catch (e) {
       log.warn('AI gagal menjawab:', e && e.message);
