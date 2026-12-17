@@ -16,6 +16,14 @@ function participantPhoneNumber(participant, target) {
   return null;
 }
 
+function participantJid(participant) {
+  return participant && (participant.id || participant.jid || participant.lid) || null;
+}
+
+function uniqueParticipantJids(participants) {
+  return [...new Set((participants || []).map(participantJid).filter(Boolean))];
+}
+
 module.exports = {
   tagall: {
     category: 'grup',
@@ -26,7 +34,7 @@ module.exports = {
     async run({ sock, jid, args, groupMeta }) {
       const participants = (groupMeta && groupMeta.participants) || [];
       if (!participants.length) return;
-      const mentions = participants.map((p) => p.id);
+      const mentions = uniqueParticipantJids(participants);
       const header = args.length ? args.join(' ') : '📢 *Tag All*';
       const body = mentions.map((m) => `@${m.split('@')[0].split(':')[0]}`).join(' ');
       await sock.sendMessage(jid, { text: `${header}\n\n${body}`, mentions });
@@ -43,7 +51,7 @@ module.exports = {
       const participants = (groupMeta && groupMeta.participants) || [];
       const admins = participants.filter((p) => p && (p.admin === 'admin' || p.admin === 'superadmin'));
       if (!admins.length) return reply('Tidak ada admin grup yang ditemukan.');
-      const mentions = admins.map((p) => p.id).filter(Boolean);
+      const mentions = uniqueParticipantJids(admins);
       const header = args.length ? args.join(' ') : '📢 *Tag Admin*';
       const body = mentions.map((m) => `@${m.split('@')[0].split(':')[0]}`).join(' ');
       await sock.sendMessage(jid, { text: `${header}\n\n${body}`, mentions });
@@ -60,7 +68,7 @@ module.exports = {
       const participants = (groupMeta && groupMeta.participants) || [];
       const members = participants.filter((p) => p && p.admin !== 'admin' && p.admin !== 'superadmin');
       if (!members.length) return reply('Tidak ada member biasa yang ditemukan.');
-      const mentions = members.map((p) => p.id).filter(Boolean);
+      const mentions = uniqueParticipantJids(members);
       const header = args.length ? args.join(' ') : '📢 *Tag Member*';
       const body = mentions.map((m) => `@${m.split('@')[0].split(':')[0]}`).join(' ');
       await sock.sendMessage(jid, { text: `${header}\n\n${body}`, mentions });
@@ -76,7 +84,7 @@ module.exports = {
     async run({ sock, jid, args, groupMeta, reply }) {
       if (!args.length) return reply(`Format: ${config.prefix}hidetag <pesan>`);
       const participants = (groupMeta && groupMeta.participants) || [];
-      const mentions = participants.map((p) => p.id);
+      const mentions = uniqueParticipantJids(participants);
       await sock.sendMessage(jid, { text: args.join(' '), mentions });
     },
   },
