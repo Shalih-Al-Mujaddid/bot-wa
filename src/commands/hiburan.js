@@ -10,7 +10,8 @@ const ffmpegPath = require('ffmpeg-static');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const config = require('../config');
 const db = require('../db');
-const { log } = require('../utils');
+const { log, isParticipantAdmin } = require('../utils');
+const aiService = require('../ai');
 
 const execFileAsync = promisify(execFile);
 
@@ -719,15 +720,32 @@ module.exports = {
     category: 'hiburan',
     owner: false,
     desc: (p) => `Tanya AI → ${p}ai pertanyaan`,
-    async run({ args, reply }) {
+    async run({ args, reply, sock, jid, sender, isOwner, isGroup, msg }) {
       const prompt = args.join(' ').trim();
       if (!prompt) return reply(`Format: ${config.prefix}ai <pertanyaan>`);
+      let authority = isOwner ? 'owner' : 'public';
+      if (isGroup && !isOwner) {
+        try {
+          const meta = await sock.groupMetadata(jid);
+          if (isParticipantAdmin(meta.participants, msg && msg.key && msg.key.participant, sender)) {
+            authority = 'admin';
+          }
+        } catch (e) {
+          log.warn('Gagal menentukan peran admin untuk command AI:', e && e.message);
+        }
+      }
       try {
-        const answer = await askAi(prompt);
+        const answer = await aiService.ask({
+          text: prompt,
+          jid: isGroup ? `${jid}:${sender}` : jid,
+          config,
+          db,
+          authority,
+        });
         return reply(answer.slice(0, 3500));
       } catch (e) {
-        log.error('AI error:', e && e.message);
-        return reply(`❌ ${e.message || 'Gagal menghubungi layanan AI.'}`);
+        log.error('AI command error:', e && e.message);
+        return reply('⚠️ AI sedang mengalami kendala. Coba lagi sebentar ya.');
       }
     },
   },
