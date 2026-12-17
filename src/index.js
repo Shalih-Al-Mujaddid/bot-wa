@@ -98,7 +98,11 @@ async function onMessage(sock, msg) {
 
   // Bot hanya memproses pesan yang me-reply pesan milik bot sendiri.
   const contextInfo = getMessageContextInfo(msg);
-  const quotedParticipant = contextInfo && contextInfo.participant;
+  // Pada chat pribadi, pengirim pesan yang di-quote adalah lawan chat (bot).
+  // Baileys tidak selalu mengisi contextInfo.participant untuk DM.
+  const quotedParticipant = contextInfo && contextInfo.participant
+    ? contextInfo.participant
+    : (!isGroup && contextInfo && contextInfo.stanzaId ? jid : '');
   const normalizeJid = (value) => {
     const raw = String(value || '').toLowerCase();
     const at = raw.indexOf('@');
