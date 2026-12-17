@@ -84,47 +84,69 @@ function wrapText(text, maxCharsPerLine) {
 }
 
 async function renderBratSticker(text, size = 'big') {
-  const clean = text.trim().slice(0, 180);
+  const clean = String(text || '').trim().slice(0, 180);
   if (!clean) throw new Error('Teks stiker kosong');
 
-  const len = clean.length;
   const big = size === 'big';
-  let fontSize = big
-    ? (len <= 8 ? 124 : len <= 16 ? 104 : len <= 28 ? 84 : len <= 50 ? 68 : 54)
-    : (len <= 8 ? 72 : len <= 16 ? 62 : len <= 28 ? 52 : len <= 50 ? 42 : 34);
+  const initialFontSize = big
+    ? (clean.length <= 8 ? 124 : clean.length <= 16 ? 104 : clean.length <= 28 ? 84 : clean.length <= 50 ? 68 : 54)
+    : (clean.length <= 8 ? 76 : clean.length <= 16 ? 64 : clean.length <= 28 ? 54 : clean.length <= 50 ? 44 : 36);
 
-  let maxChars = Math.max(5, Math.floor(456 / (fontSize * 0.58)));
-  let lines = wrapText(clean, maxChars).slice(0, 8);
-  const minFontSize = big ? 28 : 20;
-  while (lines.length > 5 && fontSize > minFontSize) {
-    fontSize = Math.max(minFontSize, fontSize - 4);
-    maxChars = Math.max(5, Math.floor(456 / (fontSize * 0.58)));
-    lines = wrapText(clean, maxChars);
+  const left = 28;
+  const right = 28;
+  const top = 24;
+  const bottom = 24;
+  const maxWidth = 512 - left - right;
+  const minFontSize = 18;
+  let fontSize = initialFontSize;
+  let lines = [];
+
+  // Perkiraan lebar huruf tebal agar teks otomatis mengecil dan membungkus,
+  // termasuk kata panjang, tanpa terpotong di sisi kanvas.
+  const makeLines = (value, currentSize) => {
+    const maxChars = Math.max(3, Math.floor(maxWidth / (currentSize * 0.62)));
+    const words = value.replace(/\\s+/g, ' ').split(' ');
+    const result = [];
+    let line = '';
+    for (let word of words) {
+      while (word.length > maxChars) {
+        const piece = word.slice(0, maxChars);
+        word = word.slice(maxChars);
+        if (line) { result.push(line); line = ''; }
+        result.push(piece);
+      }
+      if (!word) continue;
+      const candidate = line ? line + ' ' + word : word;
+      if (candidate.length <= maxChars) line = candidate;
+      else { if (line) result.push(line); line = word; }
+    }
+    if (line) result.push(line);
+    return result;
+  };
+
+  for (; fontSize >= minFontSize; fontSize -= 2) {
+    lines = makeLines(clean, fontSize);
+    const lineHeight = Math.round(fontSize * 1.12);
+    if (lines.length <= 7 && top + fontSize + (lines.length - 1) * lineHeight <= 512 - bottom) break;
   }
+  if (!lines.length) lines = [clean.slice(0, 24)];
 
-  // Keep every line and scale down further only if needed to fit the canvas.
-  while (lines.length > 5 && fontSize > 16) {
-    fontSize -= 2;
-    maxChars = Math.max(5, Math.floor(456 / (fontSize * 0.58)));
-    lines = wrapText(clean, maxChars);
-  }
+  const lineHeight = Math.round(fontSize * 1.12);
+  const firstBaseline = top + fontSize;
+  const tspans = lines.map((line, index) =>
+    `<tspan x="${left}" y="${firstBaseline + index * lineHeight}">${escapeXml(line)}</tspan>`
+  ).join('');
 
-  const lineHeight = Math.round(fontSize * 1.08);
-  // Start near the top-left corner, with a small safe margin.
-  const leftMargin = 28;
-  const firstBaseline = Math.round(24 + fontSize * 0.9);
-  const tspans = lines
-    .map((line, index) => `<tspan x="${leftMargin}" y="${firstBaseline + index * lineHeight}">${escapeXml(line)}</tspan>`)
-    .join('');
-
-  const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">
-    <rect width="512" height="512" fill="#ffffff"/>
-    <text text-anchor="start" font-family="Arial Black, Impact, Arial, Helvetica, sans-serif" font-weight="900"
-      font-size="${fontSize}" fill="#000000" stroke="#000000" stroke-width="6"
-      stroke-linejoin="round" paint-order="stroke fill">${tspans}</text>
+  // Nuansa Brat: hijau terang, teks putih tebal, rata kiri dari pojok atas.
+  const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+    <rect width="512" height="512" fill="#8ACE00"/>
+    <text text-anchor="start" font-family="Arial Black, Impact, Helvetica, sans-serif"
+      font-weight="900" font-size="${fontSize}" fill="#FFFFFF"
+      stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round"
+      paint-order="stroke fill">${tspans}</text>
   </svg>`;
 
-  return sharp(Buffer.from(svg)).webp({ quality: 95 }).toBuffer();
+  return sharp(Buffer.from(svg)).webp({ quality: 96, effort: 6 }).toBuffer();
 }
 
 async function sendBratSticker({ sock, msg, jid, args, reply, size }) {
