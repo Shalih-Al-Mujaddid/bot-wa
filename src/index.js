@@ -24,7 +24,7 @@ const { log, getSenderNumber, extractText, toNum, jidToNumber, isParticipantAdmi
 const savedPrefix = db.getSetting('prefix');
 if (savedPrefix) config.prefix = savedPrefix;
 
-const LINK_REGEX = /(?:https?:\/\/|www\.|(?:chat\.)?whatsapp\.com(?:\/|\b)|wa\.me\/|t\.me\/|telegram\.me\/|(?:[a-z0-9-]+\.)+(?:com|net|org|id|co|io|me|app|gg|dev|xyz|site|online|store|info|biz)(?:[/:?#][^\s]*)?)/i;
+const LINK_REGEX = /(?:https?:\/\/|hxxps?:\/\/|www\.|(?:chat\.)?whatsapp\.(?:com|net)(?:\/|\b)|whatsapp\.com\/(?:channel|channel\/|invite|business)|wa\.me\/(?:channel\/)?|t\.me\/|telegram\.me\/|(?:[a-z0-9-]+\.)+(?:com|net|org|id|co|io|me|app|gg|dev|xyz|site|online|store|info|biz|top|live|link)(?:[/:?#][^\s]*)?)/i;
 
 // ---------- Validasi konfigurasi ----------
 if (config.owners.length === 0) {
@@ -130,28 +130,32 @@ async function onMessage(sock, msg) {
 
 
   // --- ANTILINK GRUP ---
-  const linkCheckText = text.replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s*(?:\[.\]|\(\.\)|\{dot\})\s*/gi, '.');
+  const linkCheckText = text
+    .replace(/[\\u200B-\\u200D\\uFEFF]/g, '')
+    .replace(/\\s*(?:\\[\\.\\]|\\(\\.\\)|\\{dot\\})\\s*/gi, '.')
+    .replace(/\\s+\\(dot\\)\\s+/gi, '.');
   if (isGroup && !msg.key.fromMe && linkCheckText && LINK_REGEX.test(linkCheckText)) {
     const gs = db.getGroupSettings(jid);
     if (gs.antilink) {
       try {
         const meta = await sock.groupMetadata(jid);
         const senderNum = getSenderNumber(msg, sock);
-        const isSenderAdmin = isParticipantAdmin(meta.participants, msg.key.participant, senderNum);
         const isBotOwner = senderNum && config.owners.includes(senderNum);
         const isBotAdmin =
           isParticipantAdmin(meta.participants, sock.user && sock.user.id, jidToNumber(sock.user && sock.user.id)) ||
           isParticipantAdmin(meta.participants, sock.user && sock.user.lid, '');
-        if (!isSenderAdmin && !isBotOwner && isBotAdmin) {
+        // Berlaku untuk anggota publik maupun whitelist, termasuk admin grup.
+        // Owner bot dikecualikan agar tetap bisa mengelola grup.
+        if (!isBotOwner && isBotAdmin) {
           await sock.sendMessage(jid, { delete: msg.key });
           const targetMention = msg.key.participant || msg.key.remoteJid;
           await sock.sendMessage(jid, {
-            text: `🛡️ @${targetMention.split('@')[0].split(':')[0]}, tautan tidak diperbolehkan di grup ini!`,
+            text: `🛡️ @${targetMention.split('@')[0].split(':')[0]}, tautan grup/saluran tidak diperbolehkan di grup ini. Pesan dihapus otomatis.`,
             mentions: [targetMention],
           });
           return;
-        } else if (!isSenderAdmin && !isBotOwner && !isBotAdmin) {
-          await reply('⚠️ Antilink aktif, tetapi bot belum menjadi admin grup sehingga tidak bisa menghapus tautan. Jadikan bot admin terlebih dahulu.');
+        } else if (!isBotOwner && !isBotAdmin) {
+          log.warn(`Antilink aktif di ${jid}, tetapi bot bukan admin; pesan tautan dari ${senderNum} tidak dapat dihapus.`);
           return;
         }
       } catch (e) {
