@@ -17,7 +17,7 @@ function buildMenu(commands, isOwner, isWhitelisted = true) {
 
   const importantCommands = {
     umum: ['menu', 'ping', 'info'],
-    grup: ['welcome', 'antilink', 'kick', 'mute', 'unmute'],
+    grup: ['tagall', 'tagalat', 'tagmem', 'welcome', 'antilink', 'kick', 'mute', 'unmute'],
     hiburan: ['ai', 'play', 'tebakhero'],
     owner: ['addakses', 'delakses', 'listakses', 'logakses'],
   };
