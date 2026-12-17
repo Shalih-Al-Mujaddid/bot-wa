@@ -131,9 +131,9 @@ async function onMessage(sock, msg) {
 
   // --- ANTILINK GRUP ---
   const linkCheckText = text
-    .replace(/[\\u200B-\\u200D\\uFEFF]/g, '')
-    .replace(/\\s*(?:\\[\\.\\]|\\(\\.\\)|\\{dot\\})\\s*/gi, '.')
-    .replace(/\\s+\\(dot\\)\\s+/gi, '.');
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\s*(?:\[\. \]|\(\.\)|\{dot\})\s*/gi, '.')
+    .replace(/\s+\(dot\)\s+/gi, '.');
   if (isGroup && !msg.key.fromMe && linkCheckText && LINK_REGEX.test(linkCheckText)) {
     const gs = db.getGroupSettings(jid);
     if (gs.antilink) {
@@ -150,12 +150,12 @@ async function onMessage(sock, msg) {
           await sock.sendMessage(jid, { delete: msg.key });
           const targetMention = msg.key.participant || msg.key.remoteJid;
           await sock.sendMessage(jid, {
-            text: `🛡️ @${targetMention.split('@')[0].split(':')[0]}, tautan grup/saluran tidak diperbolehkan di grup ini. Pesan dihapus otomatis.`,
+            text: '🛡️ @' + targetMention.split('@')[0].split(':')[0] + ', tautan grup/saluran tidak diperbolehkan di grup ini. Pesan dihapus otomatis.',
             mentions: [targetMention],
           });
           return;
         } else if (!isBotOwner && !isBotAdmin) {
-          log.warn(`Antilink aktif di ${jid}, tetapi bot bukan admin; pesan tautan dari ${senderNum} tidak dapat dihapus.`);
+          log.warn('Antilink aktif di ' + jid + ', tetapi bot bukan admin; pesan tautan dari ' + senderNum + ' tidak dapat dihapus.');
           return;
         }
       } catch (e) {
