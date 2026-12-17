@@ -723,7 +723,7 @@ module.exports = {
         const audio = await fetchBuffer(track.url, 60000, 30 * 1024 * 1024);
         if (!audio || audio.length < 1000) throw new Error('File MP3 kosong atau tidak valid');
         const fileName = String(track.title || video.title || 'audio').replace(/[^\w\s-]/g, '').trim().slice(0, 80) || 'audio';
-        await reply('🎵 *' + track.title + '*\\n👤 ' + (track.artist || 'Artis tidak tercantum') + '\\n📅 ' + (track.year || 'Tahun tidak tercantum') + '\\n📜 Lisensi: ' + track.licenseurl + '\\n🔗 Sumber: https://archive.org/details/' + track.id);
+        await reply('🎵 *' + track.title + '*\n👤 ' + (track.artist || 'Artis tidak tercantum') + '\n📅 ' + (track.year || 'Tahun tidak tercantum') + '\n📜 Lisensi: ' + track.licenseurl + '\n🔗 Sumber: https://archive.org/details/' + track.id);
         if (pending.asDocument) {
           await sock.sendMessage(jid, { document: audio, mimetype: 'audio/mpeg', fileName: fileName + '.mp3' }, { quoted: msg });
         } else {
