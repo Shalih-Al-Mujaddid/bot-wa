@@ -4,6 +4,27 @@ const MAX_HISTORY = 12;
 const PRIMARY_TIMEOUT_MS = 12000;
 const BACKUP_TIMEOUT_MS = 10000;
 const BACKUP_START_DELAY_MS = 1800;
+const PROVIDER_COOLDOWN_MS = 30_000;
+const BILLING_COOLDOWN_MS = 5 * 60_000;
+const providerCooldowns = new Map();
+
+function availableProviders(providers) {
+  const now = Date.now();
+  const ready = providers.filter((provider) => (providerCooldowns.get(provider.name) || 0) <= now);
+  return ready.length ? ready : providers;
+}
+
+function markProviderFailure(provider, error) {
+  const status = Number(error && error.status) || 0;
+  const duration = [401, 402, 403].includes(status) ? BILLING_COOLDOWN_MS
+    : status === 429 ? 60_000 : PROVIDER_COOLDOWN_MS;
+  providerCooldowns.set(provider.name, Date.now() + duration);
+}
+
+function markProviderSuccess(provider) {
+  providerCooldowns.delete(provider.name);
+}
+
 
 function getRules(db) {
   try {
@@ -190,8 +211,9 @@ async function classifyIntent({ text, config, commandNames = [] }) {
 }
 
 async function ask({ text, jid, config, db, authority = 'public', groupContext = [], trigger = 'reply' }) {
-  const providers = getProviders(config);
-  if (!providers.length) throw new Error('Belum ada API key AI yang diatur');
+  const configuredProviders = getProviders(config);
+  if (!configuredProviders.length) throw new Error('Belum ada API key AI yang diatur');
+  const providers = availableProviders(configuredProviders);
 
   const rules = getRules(db);
   const roleGuide = authority === 'owner'
@@ -232,65 +254,63 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
   const failures = [];
   const controllers = providers.map(() => new AbortController());
   const timers = [];
-  let backupsStarted = false;
-  let settled = false;
-  let backupPromise;
-
+  let winnerFound = false;
   const callProvider = async (provider, index, timeoutMs) => {
     const controller = controllers[index];
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     timers.push(timer);
     try {
-      return provider.type === 'gemini'
+      const answer = provider.type === 'gemini'
         ? await requestGemini(provider, system, history, contextBlock, controller.signal)
         : await requestCompatible(provider, system, history, contextBlock, controller.signal);
+      markProviderSuccess(provider);
+      return answer;
+    } catch (error) {
+      if (!(winnerFound && error && error.name === 'AbortError')) markProviderFailure(provider, error);
+      failures.push(provider.name + ': ' + error.message);
+      throw error;
     } finally {
       clearTimeout(timer);
     }
   };
 
-  const startBackups = () => {
-    if (backupsStarted) return backupPromise;
-    backupsStarted = true;
-    const backups = providers.slice(1);
-    if (!backups.length) return Promise.reject(new Error('Tidak ada provider cadangan'));
-    backupPromise = Promise.any(backups.map((provider, offset) =>
-      callProvider(provider, offset + 1, BACKUP_TIMEOUT_MS).catch((error) => {
-        failures.push(provider.name + ': ' + error.message);
-        throw error;
-      })
-    ));
-    return backupPromise;
-  };
-
-  const primaryPromise = callProvider(providers[0], 0, PRIMARY_TIMEOUT_MS).catch((error) => {
-    failures.push(providers[0].name + ': ' + error.message);
-    throw error;
-  });
-
-  // Mulai cadangan setelah 2,2 detik, atau langsung saat provider utama gagal.
-  // Dengan begitu bot tidak menunggu timeout utama 5,5 detik sebelum failover.
-  const delayPromise = new Promise((resolve) => {
-    const timer = setTimeout(resolve, BACKUP_START_DELAY_MS);
-    timers.push(timer);
-  });
-  const primaryFailedPromise = primaryPromise.then(
-    () => new Promise(() => {}),
-    () => undefined
-  );
-  const backupTrigger = Promise.race([delayPromise, primaryFailedPromise]).then(() =>
-    settled ? new Promise(() => {}) : startBackups()
-  );
-
+  let answer;
   try {
-    const answer = await Promise.any([primaryPromise, backupTrigger]);
-    settled = true;
-    controllers.forEach((controller) => controller.abort());
+    if (providers.length === 1) {
+      answer = await callProvider(providers[0], 0, PRIMARY_TIMEOUT_MS);
+    } else {
+      // Hedging dibatasi hanya dua provider. Provider lain dicoba berurutan
+      // jika keduanya gagal; tidak lagi membanjiri semua API pada setiap pesan.
+      const primary = callProvider(providers[0], 0, PRIMARY_TIMEOUT_MS);
+      let backupStarted = false;
+      const backup = new Promise((resolve, reject) => {
+        const startBackup = () => {
+          if (backupStarted) return;
+          backupStarted = true;
+          callProvider(providers[1], 1, BACKUP_TIMEOUT_MS).then(resolve, reject);
+        };
+        const timer = setTimeout(startBackup, BACKUP_START_DELAY_MS);
+        timers.push(timer);
+        primary.catch(() => {
+          clearTimeout(timer);
+          startBackup();
+        });
+      });
+      try {
+        answer = await Promise.any([primary, backup]);
+        winnerFound = true;
+      } catch {
+        for (let i = 2; i < providers.length; i++) {
+          try {
+            answer = await callProvider(providers[i], i, BACKUP_TIMEOUT_MS);
+            break;
+          } catch {}
+        }
+        if (!answer) throw new Error('Semua penyedia AI gagal: ' + failures.slice(0, 8).join(' | '));
+      }
+    }
     if (typeof db.saveAiExchange === 'function') db.saveAiExchange(jid, text, answer, MAX_HISTORY);
     return answer.slice(0, 4000);
-  } catch {
-    const detail = failures.slice(0, 8).join(' | ');
-    throw new Error('Semua penyedia AI gagal' + (detail ? ': ' + detail : ''));
   } finally {
     timers.forEach(clearTimeout);
     controllers.forEach((controller) => controller.abort());
