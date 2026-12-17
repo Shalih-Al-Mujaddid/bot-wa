@@ -32,19 +32,17 @@ module.exports = {
   ai: {
     provider: (process.env.AI_PROVIDER || 'gemini').toLowerCase(),
     apiKey: process.env.AI_API_KEY || '',
-    model: process.env.AI_MODEL && process.env.AI_MODEL !== 'gemini-2.5-flash'
-      ? process.env.AI_MODEL
-      : 'gemini-3.5-flash-lite',
+    model: process.env.AI_MODEL || 'gemini-2.5-flash',
     baseUrl: process.env.AI_BASE_URL || '',
     openaiApiKey: process.env.OPENAI_API_KEY || '',
     openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
     groqApiKey: process.env.GROQ_API_KEY || '',
     groqModel: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
     mistralApiKey: process.env.MISTRAL_API_KEY || '',
-    mistralModel: process.env.MISTRAL_MODEL || 'mistral-small-latest',
+    mistralModel: process.env.MISTRAL_MODEL || 'mistral-small-2603',
     mistralBaseUrl: process.env.MISTRAL_BASE_URL || '',
     deepseekApiKey: process.env.DEEPSEEK_API_KEY || '',
-    deepseekModel: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
+    deepseekModel: process.env.DEEPSEEK_MODEL || 'deepseek-flash',
     deepseekBaseUrl: process.env.DEEPSEEK_BASE_URL || '',
     togetherApiKey: process.env.TOGETHER_API_KEY || '',
     togetherModel: process.env.TOGETHER_MODEL || 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
@@ -53,7 +51,7 @@ module.exports = {
     cerebrasModel: process.env.CEREBRAS_MODEL || 'llama-3.3-70b',
     cerebrasBaseUrl: process.env.CEREBRAS_BASE_URL || '',
     openrouterApiKey: process.env.OPENROUTER_API_KEY || '',
-    openrouterModel: process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini',
+    openrouterModel: process.env.OPENROUTER_MODEL || 'openrouter/auto',
     openrouterBaseUrl: process.env.OPENROUTER_BASE_URL || '',
   },
 };
