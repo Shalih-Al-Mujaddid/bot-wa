@@ -4,7 +4,7 @@ const MAX_HISTORY = 12;
 
 function getEndpoint(config) {
   if (config.ai.provider === 'gemini') {
-    const model = config.ai.model || 'gemini-2.5-flash';
+    const model = config.ai.model || 'gemini-3.5-flash-lite';
     return {
       url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.ai.apiKey)}`,
       body: null,
