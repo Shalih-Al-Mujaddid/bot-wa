@@ -406,8 +406,11 @@ async function findOpenLicensedCommonsTrack(video) {
       const licenseName = ext.LicenseShortName && ext.LicenseShortName.value || '';
       const fileName = String(page.title || '').replace(/^File:/i, '');
       const normalizedFile = normalizeMusicText(fileName.replace(/\.[^.]+$/, ''));
-      const allowed = archiveLicenseAllowed(licenseurl) ||
-        /public domain|cc0|cc by-sa|cc by(?:-|$)/i.test(licenseName);
+      const cleanLicenseName = String(licenseName).toLowerCase().replace(/\s+/g, ' ').trim();
+      const licenseNameAllowed = /^(cc by|cc by-sa|cc by-nd)(?:\s+\d+(?:\.\d+)*)?$/.test(cleanLicenseName) ||
+        /^cc0(?:\s+\d+(?:\.\d+)*)?$/.test(cleanLicenseName) ||
+        /^public domain$/.test(cleanLicenseName);
+      const allowed = archiveLicenseAllowed(licenseurl) || licenseNameAllowed;
       const exact = normalizedFile === wanted;
       const relevant = wanted && (normalizedFile.includes(wanted) || wanted.includes(normalizedFile));
       return { page, info, ext, licenseurl, licenseName, fileName, exact, relevant, allowed };
