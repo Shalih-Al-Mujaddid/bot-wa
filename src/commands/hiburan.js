@@ -741,6 +741,7 @@ module.exports = {
           config,
           db,
           authority,
+          trigger: 'command',
         });
         return reply(answer.slice(0, 3500));
       } catch (e) {
