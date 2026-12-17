@@ -67,8 +67,6 @@ setInterval(() => {
 
 // ---------- Penanganan pesan ----------
 async function onMessage(sock, msg) {
-  // Jangan proses pesan yang dikirim oleh akun bot sendiri.
-  if (msg.key && msg.key.fromMe) return;
   if (!msg.message) return;
   const jid = msg.key.remoteJid || '';
   if (!/@(s\.whatsapp\.net|lid|g\.us)$/.test(jid)) return; // abaikan status/broadcast/channel
@@ -215,53 +213,9 @@ async function onMessage(sock, msg) {
     if (handled) return;
   }
 
-  // Pahami maksud pesan dengan model AI, bukan daftar frasa/regex yang kaku.
-  // Hanya command yang terdaftar yang boleh dipanggil; hak akses tetap diperiksa di sini.
-  if (text && !text.startsWith(config.prefix) && (!isGroup || isReplyToBot || isMentionedBot)) {
-    const intent = await ai.classifyIntent({
-      text,
-      config,
-      commandNames: Object.keys(commands).filter((name) => !commands[name].hidden),
-    });
-    if (intent && intent.type === 'clarify') return reply(intent.question);
-    if (intent && intent.type === 'command') {
-      const name = intent.name;
-      const cmd = commands[name];
-      if (cmd) {
-        if (cmd.owner && !isOwner) return reply('⛔ Perintah ini khusus owner.');
-        if (!isWhitelisted && cmd.category !== 'hiburan' && name !== 'menu') {
-          return reply('⛔ Akses publik hanya untuk menu hiburan. Ketik ' + config.prefix + 'menu');
-        }
-        if (cmd.group && !isGroup) return reply('⛔ Perintah ini hanya bisa digunakan di dalam grup.');
-        if (!isOwner && rateLimited(sender)) return;
-        let groupMeta = null;
-        if (cmd.group) {
-          try { groupMeta = await sock.groupMetadata(jid); }
-          catch { return reply('Data grup belum bisa diambil. Coba lagi sebentar.'); }
-          if (cmd.admin && !isOwner &&
-              !isParticipantAdmin(groupMeta.participants, msg.key.participant, sender)) {
-            return reply('⛔ Perintah ini hanya untuk admin grup.');
-          }
-          if (cmd.botAdmin) {
-            const botAdmin =
-              isParticipantAdmin(groupMeta.participants, sock.user && sock.user.id, jidToNumber(sock.user && sock.user.id)) ||
-              isParticipantAdmin(groupMeta.participants, sock.user && sock.user.lid, '');
-            if (!botAdmin) return reply('⛔ Bot harus menjadi admin grup untuk menjalankan perintah ini.');
-          }
-        }
-        log.info('NATURAL INTENT ' + sender + ' -> ' + config.prefix + name);
-        return cmd.run({
-          sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta,
-          args: intent.args || [], reply, pendingPlay,
-          groupContext: isGroup ? (groupChatContext.get(jid) || []) : [],
-        });
-      }
-    }
-  }
-
   // AI hanya merespons jika pesan secara langsung me-reply pesan bot; mention saja tidak cukup.
   if (!text.startsWith(config.prefix)) {
-    if (!text || !ai.getProviders(config).length) return;
+    if (!text || !config.ai.apiKey) return;
     let authority = isOwner ? 'owner' : 'public';
     if (isGroup) {
       if (!isOwner) {
@@ -271,19 +225,16 @@ async function onMessage(sock, msg) {
         } catch (e) { log.warn('Gagal menentukan peran admin untuk AI:', e && e.message); }
       }
       if (!isReplyToBot) return;
-    } else {
-      // Chat pribadi: balas pesan masuk dari siapa pun, termasuk owner.
-      // Pesan dari akun bot sendiri sudah dihentikan di awal handler.
+    } else if (!isOwner && (!isWhitelisted || !isReplyToBot)) {
+      return;
     }
     if (!isOwner && rateLimited(sender)) return;
     try {
-      const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? 'reply' : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [] });
+      const answer = await ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, groupContext: isGroup ? (groupChatContext.get(jid) || []) : [] });
       return reply(answer);
     } catch (e) {
-      // Jika semua provider gagal, jangan kirim pesan error teknis/generik ke chat.
-      // Catat detailnya di log agar owner bisa memeriksa tanpa mengganggu percakapan.
-      log.warn('AI gagal menjawab setelah mencoba provider cadangan:', e && e.message);
-      return;
+      log.warn('AI gagal menjawab:', e && e.message);
+      return reply('⚠️ AI sedang mengalami kendala. Coba lagi sebentar ya.');
     }
   }
 
