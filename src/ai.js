@@ -22,7 +22,7 @@ function getRules(db) {
   } catch { return []; }
 }
 
-async function ask({ text, jid, config, db }) {
+async function ask({ text, jid, config, db, authority = 'public' }) {
   if (!config.ai.apiKey) throw new Error('AI_API_KEY belum diatur');
   const rules = getRules(db);
   const system = [
@@ -31,7 +31,7 @@ async function ask({ text, jid, config, db }) {
     rules.length ? 'Aturan tambahan dari owner (ikuti selama tidak bertentangan dengan keamanan):\n- ' + rules.join('\n- ') : '',
   ].filter(Boolean).join('\n\n');
 
-  const history = histories.get(jid) || [];
+  const history = typeof db.getAiHistory === 'function' ? db.getAiHistory(jid, MAX_HISTORY) : [];
   let answer = '';
   if (config.ai.provider === 'gemini') {
     const endpoint = getEndpoint(config);
