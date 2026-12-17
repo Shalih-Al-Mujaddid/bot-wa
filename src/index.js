@@ -99,7 +99,12 @@ async function onMessage(sock, msg) {
   // Bot hanya memproses pesan yang me-reply pesan milik bot sendiri.
   const contextInfo = getMessageContextInfo(msg);
   const quotedParticipant = contextInfo && contextInfo.participant;
-  const normalizeJid = (value) => String(value || '').toLowerCase().replace(/:\\d+(?=@)/, '');
+  const normalizeJid = (value) => {
+    const raw = String(value || '').toLowerCase();
+    const at = raw.indexOf('@');
+    if (at < 0) return raw.split(':')[0];
+    return raw.slice(0, at).split(':')[0] + raw.slice(at);
+  };
   const botJids = [sock.user && sock.user.id, sock.user && sock.user.lid]
     .filter(Boolean).map(normalizeJid);
   const quotedSender = normalizeJid(quotedParticipant);
