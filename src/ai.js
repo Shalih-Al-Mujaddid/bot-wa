@@ -109,7 +109,7 @@ async function requestGemini(provider, system, history, userText) {
 }
 
 async function requestOpenAICompatible(provider, system, history, userText) {
-  const baseUrl = provider.baseUrl.replace(/\\/$/, '');
+  const baseUrl = provider.baseUrl.replace(/\/$/, '');
   const messages = [
     { role: 'system', content: system },
     ...history.map((message) => ({
