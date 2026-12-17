@@ -5,7 +5,26 @@ const Database = require('better-sqlite3');
 const config = require('./config');
 
 fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
-const db = new Database(path.join(config.dataDir, 'bot.db'));
+
+// Migrasi satu kali dari lokasi data lama saat DATA_DIR dipindahkan ke Persistent Volume.
+// Sumber tidak pernah dihapus; jika tidak ditemukan, database baru dibuat normal.
+const legacyDataDir = path.resolve(process.env.LEGACY_DATA_DIR || path.join(__dirname, '..', 'data'));
+const targetDbPath = path.join(config.dataDir, 'bot.db');
+const legacyDbPath = path.join(legacyDataDir, 'bot.db');
+if (path.resolve(config.dataDir) !== legacyDataDir && !fs.existsSync(targetDbPath) && fs.existsSync(legacyDbPath)) {
+  for (const suffix of ['', '-wal', '-shm']) {
+    const source = legacyDbPath + suffix;
+    if (fs.existsSync(source)) fs.copyFileSync(source, targetDbPath + suffix);
+  }
+  const legacySession = path.join(legacyDataDir, 'session');
+  const targetSession = path.join(config.dataDir, 'session');
+  if (fs.existsSync(legacySession) && !fs.existsSync(targetSession)) {
+    fs.cpSync(legacySession, targetSession, { recursive: true });
+  }
+  console.info('[DATA] Data lama disalin ke DATA_DIR baru; sumber tetap dipertahankan.');
+}
+if (process.platform !== 'win32') { try { fs.chmodSync(config.dataDir, 0o700); } catch {} }
+const db = new Database(targetDbPath);
 db.pragma('journal_mode = WAL'); // aman dibaca CLI/API saat bot berjalan
 db.pragma('synchronous = NORMAL');
 
