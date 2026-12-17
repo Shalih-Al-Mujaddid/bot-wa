@@ -10,7 +10,7 @@ const ffmpegPath = require('ffmpeg-static');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const config = require('../config');
 const db = require('../db');
-const { log, isParticipantAdmin, getMessageContextInfo } = require('../utils');
+const { log, isParticipantAdmin, getMessageContextInfo, getTargetJids, jidToNumber, normalizeNumber } = require('../utils');
 const aiService = require('../ai');
 
 const execFileAsync = promisify(execFile);
@@ -633,6 +633,106 @@ function getHeroMention(msg, sender) {
   return (msg.key && msg.key.participant) || (sender ? `${sender}@s.whatsapp.net` : '');
 }
 
+function normalizePersonName(value) {
+  return String(value || '').toLowerCase().normalize('NFKD')
+    .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+}
+
+function resolveAiGroupTarget(targetText, msg, participants, groupContext) {
+  const direct = getTargetJids(msg, [], participants);
+  const botJids = new Set();
+  if (direct.length) {
+    const directJid = direct[0];
+    const participant = participants.find((p) => p && [p.id, p.lid, p.phoneNumber, p.jid]
+      .some((v) => v && String(v).split('@')[0].split(':')[0] === String(directJid).split('@')[0].split(':')[0]));
+    if (participant) return participant;
+  }
+
+  const wanted = normalizePersonName(targetText);
+  if (!wanted) return null;
+  const recent = (groupContext || []).filter((item) => normalizePersonName(item.name) === wanted);
+  const identities = [...new Map(recent.map((item) => [item.number || item.jid, item])).values()];
+  if (identities.length !== 1) return null;
+  const match = identities[0];
+  return participants.find((p) => p && [p.id, p.lid, p.phoneNumber, p.jid]
+    .some((v) => {
+      if (!v) return false;
+      const raw = String(v);
+      return (match.jid && raw.split('@')[0].split(':')[0] === String(match.jid).split('@')[0].split(':')[0]) ||
+        (match.number && (jidToNumber(raw) === match.number || normalizeNumber(raw) === match.number));
+    })) || (match.jid ? { id: match.jid, phoneNumber: match.number } : null);
+}
+
+async function runOwnerAiAction({ prompt, sock, msg, jid, isOwner, isGroup, groupMeta, groupContext, reply }) {
+  if (!isOwner) return false;
+  const match = String(prompt || '').trim().match(/^(?:tolong\\s+)?(mute|bisukan|unmute|buka\\s+mute|kick|keluarkan)\\s+(.+?)(?:\\s+(\\d{1,3})(m|h|d))?$/i);
+  if (!match) return false;
+  if (!isGroup) {
+    await reply('Perintah moderasi lewat AI hanya bisa dipakai di grup.');
+    return true;
+  }
+
+  const action = match[1].toLowerCase();
+  const targetText = match[2].replace(/^@/, '').trim();
+  const durationAmount = Number(match[3] || 10);
+  const durationUnit = (match[4] || 'm').toLowerCase();
+  const ms = durationAmount * (durationUnit === 'm' ? 60_000 : durationUnit === 'h' ? 3_600_000 : 86_400_000);
+  if (['mute', 'bisukan'].includes(action) && (!Number.isSafeInteger(durationAmount) || durationAmount < 1 || ms > 86_400_000)) {
+    await reply('Durasi mute maksimal 24 jam. Contoh: .ai mute zen 10m');
+    return true;
+  }
+
+  const participants = groupMeta && groupMeta.participants || [];
+  const target = resolveAiGroupTarget(targetText, msg, participants, groupContext);
+  if (!target) {
+    await reply('Aku belum bisa memastikan orang yang dimaksud. Tag orangnya langsung atau gunakan nama yang pernah muncul di chat grup.');
+    return true;
+  }
+  const targetJid = target.id || target.jid || target.lid;
+  const number = normalizeNumber(target.phoneNumber) || jidToNumber(targetJid) || normalizeNumber(targetJid);
+  if (!targetJid || !number) {
+    await reply('Nomor WhatsApp target tidak tersedia, jadi perintah tidak dijalankan.');
+    return true;
+  }
+  const botJid = sock.user && sock.user.id;
+  const isBot = [botJid, sock.user && sock.user.lid].some((v) =>
+    v && String(v).split('@')[0].split(':')[0] === String(targetJid).split('@')[0].split(':')[0]);
+  const targetAdmin = target.admin === 'admin' || target.admin === 'superadmin';
+  if (isBot || config.owners.includes(number) || targetAdmin) {
+    await reply('Target itu bot, owner, atau admin grup. Aku tidak akan menjalankan tindakan tersebut.');
+    return true;
+  }
+
+  if (['kick', 'keluarkan'].includes(action)) {
+    const botAdmin = isParticipantAdmin(participants, botJid, jidToNumber(botJid)) ||
+      isParticipantAdmin(participants, sock.user && sock.user.lid, '');
+    if (!botAdmin) {
+      await reply('Bot harus menjadi admin grup dulu untuk mengeluarkan anggota.');
+      return true;
+    }
+    await sock.groupParticipantsUpdate(jid, [targetJid], 'remove');
+    await reply(`Sudah, @${number} dikeluarkan dari grup.`);
+    return true;
+  }
+
+  if (['unmute', 'buka mute'].includes(action)) {
+    const changed = db.clearGroupMute(jid, number);
+    await reply(changed ? `Mute @${number} sudah dibuka.` : 'Orang itu tidak sedang di-mute.');
+    return true;
+  }
+
+  const botAdmin = isParticipantAdmin(participants, botJid, jidToNumber(botJid)) ||
+    isParticipantAdmin(participants, sock.user && sock.user.lid, '');
+  if (!botAdmin) {
+    await reply('Bot harus menjadi admin grup agar bisa menghapus pesan anggota yang di-mute.');
+    return true;
+  }
+  db.setGroupMute(jid, number, Date.now() + ms);
+  const unit = durationUnit === 'm' ? 'menit' : durationUnit === 'h' ? 'jam' : 'hari';
+  await reply(`Sip, @${number} di-mute selama ${durationAmount} ${unit}.`);
+  return true;
+}
+
 module.exports = {
   s: {
     category: 'hiburan',
@@ -747,9 +847,10 @@ module.exports = {
     category: 'hiburan',
     owner: false,
     desc: (p) => `Tanya AI → ${p}ai pertanyaan`,
-    async run({ args, reply, sock, jid, sender, isOwner, isGroup, msg }) {
+    async run({ args, reply, sock, jid, sender, isOwner, isGroup, msg, groupMeta, groupContext }) {
       const prompt = args.join(' ').trim();
       if (!prompt) return reply(`Format: ${config.prefix}ai <pertanyaan>`);
+      if (await runOwnerAiAction({ prompt, sock, msg, jid, isOwner, isGroup, groupMeta, groupContext, reply })) return;
       let authority = isOwner ? 'owner' : 'public';
       if (isGroup && !isOwner) {
         try {
