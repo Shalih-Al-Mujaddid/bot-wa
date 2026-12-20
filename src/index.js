@@ -223,6 +223,8 @@ async function onMessage(sock, msg) {
     try {
       intent = await aiQueue.run(() => ai.classifyIntent({
         text,
+        jid: isGroup ? `${jid}:${sender}` : jid,
+        db,
         config,
         commandNames: Object.keys(commands).filter((name) => !commands[name].hidden),
       }));
