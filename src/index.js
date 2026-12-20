@@ -128,7 +128,7 @@ async function onMessage(sock, msg) {
     let roastMode = null;
     try { roastMode = JSON.parse(db.getSetting(roastKey, 'null') || 'null'); } catch {}
 
-    if (isOwner && isMentionedBot && /^stop\\b/i.test(text.trim())) {
+    if (isOwner && isMentionedBot && /^stop\b/i.test(text.trim())) {
       if (roastMode) {
         db.setSetting(roastKey, '');
         return reply('🛑 mode roasting dimatikan sama owner 😹');
@@ -136,15 +136,25 @@ async function onMessage(sock, msg) {
       return reply('ℹ️ belum ada mode roasting yang aktif');
     }
 
-    if (isOwner && isMentionedBot && contextInfo && contextInfo.stanzaId && quotedParticipant) {
-      const targetJid = String(quotedParticipant);
-      if (!botJids.includes(normalizeJid(targetJid))) {
+    if (isOwner && isMentionedBot && contextInfo && contextInfo.stanzaId) {
+      const targetJid = String(quotedParticipant || '');
+      if (!targetJid || !targetJid.includes('@')) {
+        return reply('❌ pengirim pesan yang lu reply nggak kebaca. reply langsung pesan membernya, lalu tag @ZEN');
+      }
+      const quotedNumber = jidToNumber(targetJid);
+      const currentParticipant = msg.key.participant || jid;
+      if (normalizeJid(targetJid) === normalizeJid(currentParticipant) ||
+          (quotedNumber && String(quotedNumber) === String(sender)) ||
+          botJids.includes(normalizeJid(targetJid))) {
+        return reply('😹 lu harus reply pesan member lain, bukan pesan lu sendiri atau pesan ZEN');
+      }
+      {
         const quotedText = extractText({ message: contextInfo.quotedMessage || {} }).trim();
         if (!quotedText) return reply('❌ pesan yang lu reply nggak kebaca. coba reply pesan member lalu tag @ZEN lagi');
         if (normalizeJid(targetJid) === normalizeJid(msg.key.participant || '')) {
           return reply('😹 masa roasting diri sendiri? reply pesan member lain dulu');
         }
-        const targetName = String(msg.pushName || 'member').slice(0, 40);
+        const targetName = 'member yang pesannya dikutip';
         const prompt = 'Owner mengaktifkan mode roasting untuk member yang pesannya dikutip. Nama pengirim pesan: ' + targetName +
           '. Isi pesan member yang dikutip: "' + quotedText.slice(0, 1000) +
           '". Mulai balas dengan roasting ringan, cerdas, spontan, dan lucu. Jangan menyerang hal sensitif, keluarga, fisik, identitas, agama, atau kondisi pribadi. Balas langsung sebagai ZEN, singkat seperti chat grup.';
@@ -154,10 +164,12 @@ async function onMessage(sock, msg) {
             jid: jid + ':roast:' + normalizeJid(targetJid),
             config, db, authority: 'owner', trigger: 'roast_start',
           }));
+          if (typeof firstRoast !== 'string' || !firstRoast.trim() || firstRoast.trim().toLowerCase() === 'undefined') {
+            throw new Error('AI tidak menghasilkan teks roasting yang valid');
+          }
           db.setSetting(roastKey, JSON.stringify({ targetJid, startedBy: sender, startedAt: Date.now() }));
           await sock.sendMessage(jid, {
-            text: '@' + targetJid.split('@')[0].split(':')[0] + ' ' + firstRoast,
-            mentions: [targetJid],
+            text: firstRoast.trim(),
           }, { quoted: msg });
           return;
         } catch (e) {
