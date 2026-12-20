@@ -173,7 +173,7 @@ async function onMessage(sock, msg) {
           }, { quoted: msg });
           return;
         } catch (e) {
-          log.warn('Gagal memulai mode roasting:', e && e.message);
+          log.warn('Gagal memulai mode roasting:', e && (e.stack || e.message) || e);
           return reply('⚠️ ZEN lagi gagal nyiapin roasting. coba sekali lagi');
         }
       }
@@ -191,7 +191,7 @@ async function onMessage(sock, msg) {
         }));
         return sock.sendMessage(jid, { text: roastAnswer }, { quoted: msg });
       } catch (e) {
-        log.warn('Roasting AI gagal:', e && e.message);
+        log.warn('Roasting AI gagal:', e && (e.stack || e.message) || e);
         return;
       }
     }
@@ -526,7 +526,7 @@ async function start() {
     if (type !== 'notify') return;
     for (const msg of messages) {
       try { await onMessage(sock, msg); }
-      catch (e) { log.error('Error menangani pesan:', e && e.message); }
+      catch (e) { log.error('Error menangani pesan:', e && (e.stack || e.message) || e); }
     }
   });
 
