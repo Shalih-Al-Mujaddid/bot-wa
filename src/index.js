@@ -142,7 +142,7 @@ async function onMessage(sock, msg) {
     responseQuotedMsg = quotedTargetMsg;
   }
   const compactRoast = (value) => {
-    let result = String(value || '').replace(/\\s+/g, ' ').trim();
+    let result = String(value || '').replace(/\s+/g, ' ').trim();
     result = result.split(' ').slice(0, 25).join(' ');
     return result.slice(0, 180).trim();
   };
@@ -151,8 +151,8 @@ async function onMessage(sock, msg) {
   if (isGroup) {
     const reactOnlyKey = 'ai_react_only:' + jid;
     const reactOnly = db.getSetting(reactOnlyKey, '0') === '1';
-    const quietCommand = /\\b(diam|diem|stop|cukup|udah|sudah|selesai|berhenti|off)\\b/i.test(text);
-    const speakCommand = /\\b(ngomong|bicara|aktif|nyala|lanjut|on)\\b/i.test(text);
+    const quietCommand = /\b(diam|diem|stop|cukup|udah|sudah|selesai|berhenti|off)\b/i.test(text);
+    const speakCommand = /\b(ngomong|bicara|aktif|nyala|lanjut|on)\b/i.test(text);
 
     if (isOwner && isMentionedBot && quietCommand) {
       db.setSetting(reactOnlyKey, '1');
