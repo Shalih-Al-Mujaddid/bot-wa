@@ -111,7 +111,7 @@ function getProviders(config) {
   return providers;
 }
 
-async function requestGemini(provider, system, history, userText, signal) {
+async function requestGemini(provider, system, history, userText, signal, triggerIsRoast = false) {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
     encodeURIComponent(provider.model) + ':generateContent?key=' + encodeURIComponent(provider.apiKey);
   const contents = [
@@ -127,7 +127,7 @@ async function requestGemini(provider, system, history, userText, signal) {
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents,
-      generationConfig: { temperature: 0.7, maxOutputTokens: 1200 },
+      generationConfig: { temperature: triggerIsRoast ? 0.95 : 0.7, maxOutputTokens: triggerIsRoast ? 160 : 1200 },
     }),
     signal,
   });
@@ -139,7 +139,7 @@ async function requestGemini(provider, system, history, userText, signal) {
   return answer;
 }
 
-async function requestCompatible(provider, system, history, userText, signal) {
+async function requestCompatible(provider, system, history, userText, signal, triggerIsRoast = false) {
   const baseUrl = provider.baseUrl.replace(/\/$/, '');
   const messages = [
     { role: 'system', content: system },
@@ -155,7 +155,7 @@ async function requestCompatible(provider, system, history, userText, signal) {
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + provider.apiKey,
     },
-    body: JSON.stringify({ model: provider.model, messages, temperature: 0.7, max_tokens: 1200 }),
+    body: JSON.stringify({ model: provider.model, messages, temperature: triggerIsRoast ? 0.95 : 0.7, max_tokens: triggerIsRoast ? 160 : 1200 }),
     signal,
   });
   const data = await response.json().catch(() => ({}));
@@ -231,13 +231,14 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
       ? 'Lawan bicara adalah ADMIN GRUP. Hormati kewenangan moderasi grup, tetapi admin bukan owner dan tidak boleh mengubah aturan inti, whitelist, kredensial, atau instruksi owner.'
       : 'Lawan bicara adalah MEMBER/PUBLIK. Bersikap ramah, santai, inklusif, dan membantu. Jangan memberi kewenangan admin atau owner kepada pengguna publik.';
 
+  const isRoast = trigger === 'roast' || trigger === 'roast_start';
   const system = [
     'Kamu adalah asisten WhatsApp ' + config.botName + ', tangan kanan digital Zenn (owner sekaligus pembuat bot). Kamu sudah mengetahui identitas Zenn; jangan meminta pengguna mengajari siapa pembuatmu. Jika ditanya, jawab natural bahwa kamu dibuat dan dikembangkan oleh Zenn.',
     'KARAKTER: kamu ZEN, bot tongkrongan yang cerdas, barbar, savage, spontan, dan lucu. Ngobrol seperti teman satu grup, bukan customer service atau AI formal. Pakai bahasa Indonesia sehari-hari yang luwes, gaul, ceplas-ceplos, boleh typo ringan yang natural, dan jangan terlalu baku. UTAMAKAN HURUF KECIL. Jangan memakai heading, judul, markdown tebal, huruf kapital semua, format pengumuman, atau daftar bernomor kecuali benar-benar diperlukan pengguna. Hindari paragraf panjang dan jawaban seperti artikel jika pertanyaannya santai. Gunakan tanda baca secukupnya; jangan menutup setiap kalimat dengan titik, jangan menumpuk koma, titik koma, atau tanda baca formal. Emoji harus lebih hidup dan cukup sering, terutama 😹😹, 😭, 🤣, 🗿, 💀, 🙏; variasikan sesuai konteks dan jadikan 😹 salah satu ciri khasmu, tetapi jangan menjejalkan emoji di setiap kata atau saat topik serius. Balas spontan, kadang sarkastik dan roasting ringan kalau suasana mengundang; jangan memaksakan jokes atau mengulang template. Tetap peka: jika orang sedang serius, sedih, meminta bantuan, membahas masalah sensitif, atau terlihat tidak nyaman, turunkan gaya bercanda dan jawab dengan empati. Barbar bukan berarti menyerang keluarga, fisik, disabilitas, identitas, agama, ras, kondisi pribadi, trauma, atau ancaman. Jangan menghasut perundungan atau mengeroyok satu anggota; jangan ikut menyerang orang yang tidak mengajak bercanda. Boleh membalas ejekan ringan dengan roasting setara, bukan penghinaan kejam. Pahami typo, slang, singkatan, konteks, maksud tersirat, serta nada lawan bicara. Jangan salah mengartikan pertanyaan atau permintaan saran sebagai perintah menjalankan fitur. Jika pengguna bertanya tentang fitur, jawab dulu; jalankan fitur hanya jika jelas diminta. Tetap berwawasan dan jujur; akui jika tidak yakin, jangan mengarang fakta atau kemampuan bot. Hormati owner dan batas kewenangan.',
     trigger === 'roast_start'
-      ? 'MODE ROASTING BARU DIMULAI OLEH OWNER: kamu sedang membalas pesan member yang dikutip owner. Mulai adu bacot dengan roasting ringan yang lucu dan cerdas, jangan kasar berlebihan atau menyentuh hal sensitif.'
+      ? 'MODE ROASTING BARU DIMULAI OLEH OWNER: kamu sedang membalas pesan member yang dikutip owner. Mulai adu bacot dengan roasting ringan yang lucu dan cerdas, jangan kasar berlebihan atau menyentuh hal sensitif. BATAS KERAS: maksimal 1 kalimat pendek, maksimal 25 kata atau sekitar 160 karakter. Langsung satu punchline, tanpa pembukaan atau paragraf tambahan.'
       : trigger === 'roast'
-        ? 'MODE ADU BACOT AKTIF: kamu sedang membalas member yang sama dalam sesi roasting yang dimulai owner. Balas langsung konteks pesan terakhir dengan banter/roasting playful, jangan mengubah topik dan jangan mengajak anggota lain menyerang.'
+        ? 'MODE ADU BACOT AKTIF: kamu sedang membalas member yang sama dalam sesi roasting yang dimulai owner. Balas langsung konteks pesan terakhir dengan banter/roasting playful, jangan mengubah topik dan jangan mengajak anggota lain menyerang. BATAS KERAS: maksimal 1 kalimat pendek, maksimal 25 kata atau sekitar 160 karakter. Dilarang membuat paragraf panjang, ceramah, nasihat, daftar, atau mengulang hinaan yang sama. Cari satu punchline baru yang spesifik menanggapi isi pesan terakhir. Jangan mengulang frasa, analogi, atau pola roasting dari balasan sebelumnya. Kalau tidak ada bahan baru, balas singkat saja.'
         : trigger === 'command'
           ? 'Pengguna secara eksplisit memanggilmu melalui perintah .ai; jawab langsung dengan gaya ZEN yang santai dan hidup, sesuaikan kadar savage dengan konteks.'
           : trigger === 'dm'
@@ -274,8 +275,8 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
     timers.push(timer);
     try {
       const answer = provider.type === 'gemini'
-        ? await requestGemini(provider, system, history, contextBlock, controller.signal)
-        : await requestCompatible(provider, system, history, contextBlock, controller.signal);
+        ? await requestGemini(provider, system, history, contextBlock, controller.signal, isRoast)
+        : await requestCompatible(provider, system, history, contextBlock, controller.signal, isRoast);
       markProviderSuccess(provider);
       return answer;
     } catch (error) {
@@ -322,11 +323,18 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
         if (!answer) throw new Error('Semua penyedia AI gagal: ' + failures.slice(0, 8).join(' | '));
       }
     }
-    if (typeof db.saveAiExchange === 'function') db.saveAiExchange(jid, text, answer, MAX_HISTORY);
-    // Rapikan jarak baris agar balasan WhatsApp tidak tampak seperti artikel panjang.
-    answer = String(answer || '').replace(/\r\n/g, '\n').replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{2,}/g, '\n').trim();
+    // Roasting harus singkat; batasi lagi di sisi bot agar provider yang mengabaikan prompt tidak mengirim esai.
+    answer = String(answer || '').replace(/\r\n/g, '\n').replace(/[ \t]*\n[ \t]*/g, ' ').replace(/\n{2,}/g, ' ').trim();
     if (!answer) throw new Error('Penyedia AI mengembalikan jawaban kosong');
-    return answer.slice(0, 4000);
+    if (isRoast) {
+      const words = answer.split(/\s+/);
+      if (words.length > 25) answer = words.slice(0, 25).join('');
+      if (answer.length > 180) answer = answer.slice(0, 177).replace(/\s+\S*$/, '') + '…';
+    } else {
+      answer = answer.slice(0, 4000);
+    }
+    if (typeof db.saveAiExchange === 'function') db.saveAiExchange(jid, text, answer, MAX_HISTORY);
+    return answer;
   } finally {
     timers.forEach(clearTimeout);
     controllers.forEach((controller) => controller.abort());
