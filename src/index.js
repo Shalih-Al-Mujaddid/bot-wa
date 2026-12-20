@@ -99,7 +99,8 @@ async function onMessage(sock, msg) {
       }
     }
   }
-  const reply = (t) => sock.sendMessage(jid, { text: t }, { quoted: msg });
+  let responseQuotedMsg = msg;
+  const reply = (t) => sock.sendMessage(jid, { text: t }, { quoted: responseQuotedMsg });
 
   // Bot hanya memproses pesan yang me-reply pesan milik bot sendiri.
   const contextInfo = getMessageContextInfo(msg);
@@ -135,6 +136,11 @@ async function onMessage(sock, msg) {
         messageTimestamp: msg.messageTimestamp,
       }
     : null;
+  // Jika owner me-reply pesan member lalu mention ZEN, semua respons
+  // harus mengutip pesan asli member, bukan instruksi owner.
+  if (isGroup && isOwner && isMentionedBot && quotedTargetMsg) {
+    responseQuotedMsg = quotedTargetMsg;
+  }
   const compactRoast = (value) => {
     let result = String(value || '').replace(/\\s+/g, ' ').trim();
     result = result.split(' ').slice(0, 25).join(' ');
@@ -226,8 +232,8 @@ async function onMessage(sock, msg) {
           }
           db.setSetting(roastKey, JSON.stringify({ targetJid, targetNumber: quotedNumber || null, startedBy: sender, startedAt: Date.now() }));
           await sock.sendMessage(jid, {
-            text: firstRoast.trim(),
-          }, { quoted: msg });
+            text: compactRoast(firstRoast),
+          }, { quoted: quotedTargetMsg || msg });
           return;
         } catch (e) {
           log.warn('Gagal memulai mode roasting:', e && (e.stack || e.message) || e);
