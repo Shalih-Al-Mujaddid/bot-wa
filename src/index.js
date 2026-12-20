@@ -221,9 +221,15 @@ async function onMessage(sock, msg) {
   if (text && !text.startsWith(config.prefix) && (!isGroup || isReplyToBot || isMentionedBot)) {
     let intent;
     try {
+      const conversationKey = isGroup ? `${jid}:${sender}` : jid;
+      const intentHistory = db.getAiHistory(conversationKey, 10).map((entry) => ({
+        role: entry.role === 'model' ? 'assistant' : 'user',
+        content: entry.content,
+      }));
       intent = await aiQueue.run(() => ai.classifyIntent({
         text,
         config,
+        history: intentHistory,
         commandNames: Object.keys(commands).filter((name) => !commands[name].hidden),
       }));
     } catch (e) {
@@ -257,11 +263,14 @@ async function onMessage(sock, msg) {
           }
         }
         log.info('NATURAL INTENT ' + sender + ' -> ' + config.prefix + name);
-        return cmd.run({
+        const result = await cmd.run({
           sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta,
           args: intent.args || [], reply, pendingPlay,
           groupContext: isGroup ? (groupChatContext.get(jid) || []) : [],
         });
+        db.saveAiExchange(isGroup ? `${jid}:${sender}` : jid, text,
+          `[BOT MENJALANKAN COMMAND ${name}: ${(intent.args || []).join(' ')}]`, 12);
+        return result;
       }
     }
   }
@@ -344,6 +353,10 @@ async function onMessage(sock, msg) {
     sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply, pendingPlay,
     groupContext: isGroup ? (groupChatContext.get(jid) || []) : [],
   });
+  if (['brat', 'bratb', 'bratk', 'menu'].includes(name)) {
+    db.saveAiExchange(isGroup ? `${jid}:${sender}` : jid, text,
+      `[BOT MENJALANKAN COMMAND ${name}: ${args.join(' ')}]`, 12);
+  }
 }
 
 // ---------- Koneksi WhatsApp ----------
