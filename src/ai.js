@@ -168,7 +168,7 @@ async function requestCompatible(provider, system, history, userText, signal) {
   return answer;
 }
 
-async function classifyIntent({ text, config, commandNames = [] }) {
+async function classifyIntent({ text, config, commandNames = [], jid = '', db = null }) {
   const providers = getProviders(config);
   if (!providers.length || !String(text || '').trim()) return null;
   const system = [
@@ -179,19 +179,28 @@ async function classifyIntent({ text, config, commandNames = [] }) {
     '{"type":"command","name":"nama_command","args":["argumen"]}',
     '{"type":"chat"}',
     '{"type":"clarify","question":"pertanyaan singkat"}',
-    'Pilih command hanya jika maksudnya cukup jelas dan command memang ada pada daftar. Jangan mengarang command atau argumen.',
+    'Pilih command HANYA bila pengguna jelas meminta bot MELAKUKAN aksi sekarang. Menyebut nama fitur, membahas fitur, bertanya cara kerja, meminta saran, membandingkan pilihan, atau meminta penjelasan BUKAN perintah.',
+    'Contoh: "buatkan stiker brat tulisan halo" = command brat; "aku mau buat brat, font apa yang cocok?" = chat; "apa itu brat?" = chat; "gimana cara pakai brat?" = chat.',
+    'Jangan mengubah pertanyaan menjadi command hanya karena menyebut nama command. Jangan menebak argumen yang tidak diberikan.',
     'Jangan menjalankan tindakan owner/admin/moderasi, perubahan akses, atau tindakan yang berdampak pada orang lain melalui interpretasi bahasa alami. Untuk maksud seperti itu pilih chat agar pengguna memakai perintah eksplisit.',
-    'Obrolan biasa, pertanyaan pengetahuan, candaan, dan percakapan bukan permintaan command: type chat.',
-    'Jika maksudnya meminta fitur tetapi target/argumen penting tidak jelas: type clarify.',
+    'Obrolan biasa, pertanyaan pengetahuan, candaan, permintaan saran, dan percakapan bukan permintaan command: type chat.',
+    'Jika pengguna jelas meminta sebuah fitur tetapi argumen wajib belum ada: type clarify.',
+    'Gunakan riwayat percakapan untuk memahami kata ganti, balasan pendek, dan konteks. Namun, riwayat tidak boleh mengubah pertanyaan/saran menjadi perintah eksekusi.',
     'Jangan menafsirkan angka atau jawaban singkat sebagai command kecuali konteks jelas.'
   ].join('\n');
   const provider = providers[0];
+  const history = jid && db && typeof db.getAiHistory === 'function'
+    ? db.getAiHistory(jid, 8).map((message) => ({
+      role: message.role === 'model' ? 'assistant' : message.role,
+      content: String(message.content || '').slice(0, 1000),
+    }))
+    : [];
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
   try {
     const raw = provider.type === 'gemini'
-      ? await requestGemini(provider, system, [], String(text).slice(0, 1200), controller.signal)
-      : await requestCompatible(provider, system, [], String(text).slice(0, 1200), controller.signal);
+      ? await requestGemini(provider, system, history, String(text).slice(0, 1200), controller.signal)
+      : await requestCompatible(provider, system, history, String(text).slice(0, 1200), controller.signal);
     const cleaned = raw.replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '').trim();
     const parsed = JSON.parse(cleaned);
     if (parsed.type === 'command' && commandNames.includes(String(parsed.name || '').toLowerCase())) {
