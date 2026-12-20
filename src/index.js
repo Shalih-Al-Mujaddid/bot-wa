@@ -249,7 +249,7 @@ async function onMessage(sock, msg) {
     if (roastMode && sameRoastTarget) {
       // Saat sesi aktif, ZEN hanya membalas jika target me-reply pesan ZEN.
       // Pesan biasa target (yang tidak mengutip pesan bot) harus diabaikan.
-      if (!isReplyToBot) return;
+      if (!isReplyToBot && !isMentionedBot) return;
       if (isAiPaused) return;
       if (!text || text.startsWith(config.prefix) || !ai.getProviders(config).length) return;
       try {
@@ -433,7 +433,7 @@ async function onMessage(sock, msg) {
     }
     if (!isOwner && rateLimited(sender)) return;
     try {
-      const answer = await aiQueue.run(() => ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? 'reply' : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [] }));
+      const answer = await aiQueue.run(() => ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? (isMentionedBot ? 'mention' : 'reply') : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [] }));
       return reply(answer);
     } catch (e) {
       // Jika semua provider gagal, jangan kirim pesan error teknis/generik ke chat.
