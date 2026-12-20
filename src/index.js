@@ -184,6 +184,9 @@ async function onMessage(sock, msg) {
     }
 
     if (roastMode && normalizeJid(msg.key.participant || '') === normalizeJid(roastMode.targetJid || '')) {
+      // Saat sesi aktif, ZEN hanya membalas jika target me-reply pesan ZEN.
+      // Pesan biasa target (yang tidak mengutip pesan bot) harus diabaikan.
+      if (!isReplyToBot) return;
       if (isAiPaused) return;
       if (!text || text.startsWith(config.prefix) || !ai.getProviders(config).length) return;
       try {
