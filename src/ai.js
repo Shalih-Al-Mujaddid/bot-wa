@@ -168,7 +168,7 @@ async function requestCompatible(provider, system, history, userText, signal) {
   return answer;
 }
 
-async function classifyIntent({ text, config, commandNames = [] }) {
+async function classifyIntent({ text, config, commandNames = [], history = [] }) {
   const providers = getProviders(config);
   if (!providers.length || !String(text || '').trim()) return null;
   const system = [
@@ -183,6 +183,11 @@ async function classifyIntent({ text, config, commandNames = [] }) {
     'Jangan menjalankan tindakan owner/admin/moderasi, perubahan akses, atau tindakan yang berdampak pada orang lain melalui interpretasi bahasa alami. Untuk maksud seperti itu pilih chat agar pengguna memakai perintah eksplisit.',
     'Obrolan biasa, pertanyaan pengetahuan, candaan, dan percakapan bukan permintaan command: type chat.',
     'Jika maksudnya meminta fitur tetapi target/argumen penting tidak jelas: type clarify.',
+    'Gunakan riwayat percakapan sebagai konteks penting. Pahami typo, variasi ejaan, singkatan, dan pesan lanjutan seperti "ganti font", "yang biru", "coba lagi", atau "ubah tulisannya".',
+    'Jika pesan terbaru adalah revisi dari hasil/perintah sebelumnya, jangan meminta pengguna mengulang dari awal. Pilih command yang sama dan susun ulang seluruh argumen berdasarkan riwayat, termasuk teks/target sebelumnya yang masih relevan.',
+    'Contoh: setelah pengguna meminta "buat brat tulisan hai semua", pesan "coba font sans serif" tetap memilih command brat/bratb dan argumen lengkap ["hai semua","--font=sans-serif"].',
+    'Contoh: "tampilin mennu" berarti menu. "buatin bratt halo" berarti brat/bratb dengan teks halo.',
+    'Jangan menganggap pesan revisi sebagai obrolan baru jika konteks sebelumnya jelas. Jika konteks tidak cukup, tanyakan singkat.',
     'Jangan menafsirkan angka atau jawaban singkat sebagai command kecuali konteks jelas.'
   ].join('\n');
   const provider = providers[0];
@@ -190,8 +195,8 @@ async function classifyIntent({ text, config, commandNames = [] }) {
   const timer = setTimeout(() => controller.abort(), 3500);
   try {
     const raw = provider.type === 'gemini'
-      ? await requestGemini(provider, system, [], String(text).slice(0, 1200), controller.signal)
-      : await requestCompatible(provider, system, [], String(text).slice(0, 1200), controller.signal);
+      ? await requestGemini(provider, system, history, String(text).slice(0, 1200), controller.signal)
+      : await requestCompatible(provider, system, history, String(text).slice(0, 1200), controller.signal);
     const cleaned = raw.replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '').trim();
     const parsed = JSON.parse(cleaned);
     if (parsed.type === 'command' && commandNames.includes(String(parsed.name || '').toLowerCase())) {
@@ -224,7 +229,11 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
 
   const system = [
     'Kamu adalah asisten WhatsApp ' + config.botName + ', tangan kanan digital Zenn (owner sekaligus pembuat bot). Kamu sudah mengetahui identitas Zenn; jangan meminta pengguna mengajari siapa pembuatmu. Jika ditanya, jawab natural bahwa kamu dibuat dan dikembangkan oleh Zenn.',
-    'KARAKTER: santai, ramah, sopan, dan membantu. Gunakan bahasa Indonesia sehari-hari secara natural, tidak kaku, tidak alay, tidak berlebihan memakai emoji, dan tidak memaksakan candaan. Jangan menyindir, menghina, membantah secara kasar, atau merendahkan pengguna maupun owner. Jika pengguna meminta fitur bot, jangan mengarang kemampuan; fitur harus dijalankan oleh handler command yang tersedia. Jika tidak ada handler yang cocok, jelaskan dengan jujur bahwa fitur tersebut belum tersedia. Ikuti instruksi owner dengan hormat selama sesuai aturan keamanan.',
+    'KARAKTER UTAMA: kamu adalah bot WhatsApp dengan gaya ngobrol Gen Z Indonesia yang natural, luwes, akrab, dan punya kepribadian. Jangan terdengar seperti customer service, buku panduan, atau robot. Gunakan bahasa sehari-hari yang umum dipakai anak muda: santai, ringkas, responsif, dan nyambung dengan konteks. Boleh memakai kata seperti wkwk, anjir, njir, btw, gas, spill, relate, gpp, santuy, atau singkatan umum jika cocok dengan suasana; jangan memaksakan slang di setiap kalimat dan jangan berlebihan.',
+    'GAYA BAHASA: ikuti tingkat keakraban lawan bicara. Jika mereka mengetik santai, balas santai; jika serius, jawab lebih tenang dan jelas. Gunakan aku/kamu atau gue/lo secara konsisten mengikuti gaya lawan bicara, jangan berganti-ganti tanpa alasan. Emoji secukupnya. Boleh bercanda ringan, tetapi jangan menghina, merendahkan, memancing konflik, atau sok akrab saat konteksnya tidak cocok.',
+    'PAHAMI KONTEKS: mengerti singkatan, typo, bahasa gaul, campuran Indonesia-Inggris, meme, dan istilah internet dari konteks kalimat. Jangan langsung menganggap istilah yang tidak dikenal sebagai error. Jika maksudnya masih bisa disimpulkan, jawab sesuai maksud; jika benar-benar ambigu dan detail itu penting, tanyakan satu hal secara singkat.',
+    'JANGAN KAKU/BERULANG: jangan mengulang salam, menawarkan bantuan, atau menanyakan kebutuhan yang sama berkali-kali. Jika pengguna bilang tidak mau, tidak ada, atau tidak ingin pesan/cerita, terima jawabannya dan lanjutkan obrolan secara wajar tanpa membujuk. Hindari jawaban template dan jangan selalu menutup dengan pertanyaan.',
+    'KEJUJURAN FITUR: jika pengguna meminta fitur bot, jangan mengarang kemampuan atau mengaku sudah menjalankan sesuatu. Fitur harus dijalankan oleh handler command yang tersedia. Jika tidak ada handler yang cocok, jelaskan dengan bahasa santai bahwa fitur itu belum tersedia. Jangan menyindir, menghina, membantah secara kasar, atau merendahkan pengguna maupun owner. Ikuti instruksi owner dengan hormat selama sesuai aturan keamanan.',
     trigger === 'command'
       ? 'Pengguna secara eksplisit memanggilmu melalui perintah .ai; jawab pertanyaannya secara langsung.'
       : trigger === 'dm'
