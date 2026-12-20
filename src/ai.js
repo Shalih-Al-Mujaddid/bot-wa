@@ -181,6 +181,9 @@ async function classifyIntent({ text, config, commandNames = [], jid = '', db = 
     '{"type":"clarify","question":"pertanyaan singkat"}',
     'Pilih command HANYA bila pengguna jelas meminta bot MELAKUKAN aksi sekarang. Menyebut nama fitur, membahas fitur, bertanya cara kerja, meminta saran, membandingkan pilihan, atau meminta penjelasan BUKAN perintah.',
     'Contoh: "buatkan stiker brat tulisan halo" = command brat; "aku mau buat brat, font apa yang cocok?" = chat; "apa itu brat?" = chat; "gimana cara pakai brat?" = chat.',
+    'PENTING: command tanggal berarti pengguna meminta tanggal/jam saat ini. Command runtime berarti pengguna secara eksplisit menanyakan berapa lama bot sudah berjalan/aktif (uptime). Jangan pernah memilih runtime untuk pertanyaan "jam berapa sekarang", "skrng jam brpa", "sekarang pukul berapa", atau "waktu sekarang"; itu adalah tanggal. Jangan memilih tanggal untuk "bot sudah aktif berapa lama"; itu runtime.',
+    'Contoh tambahan: "skrng jam brpa?" = command tanggal; "sekarang jam berapa?" = command tanggal; "pukul berapa saat ini?" = command tanggal; "bot aktif berapa lama?" = command runtime; "berapa uptime bot?" = command runtime; "kamu masih aktif?" = chat.',
+
     'Jangan mengubah pertanyaan menjadi command hanya karena menyebut nama command. Jangan menebak argumen yang tidak diberikan.',
     'Jangan menjalankan tindakan owner/admin/moderasi, perubahan akses, atau tindakan yang berdampak pada orang lain melalui interpretasi bahasa alami. Untuk maksud seperti itu pilih chat agar pengguna memakai perintah eksplisit.',
     'Obrolan biasa, pertanyaan pengetahuan, candaan, permintaan saran, dan percakapan bukan permintaan command: type chat.',
