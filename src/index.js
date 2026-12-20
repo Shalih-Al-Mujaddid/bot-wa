@@ -121,6 +121,25 @@ async function onMessage(sock, msg) {
   const mentionedJids = (contextInfo && Array.isArray(contextInfo.mentionedJid) ? contextInfo.mentionedJid : [])
     .map(normalizeJid);
   const isMentionedBot = botJids.some((botJid) => mentionedJids.includes(botJid));
+  // Buat objek pesan dari pesan asli yang di-quote owner, agar balasan pertama ZEN
+  // menempel ke pesan member tersebut, bukan ke pesan perintah/tag milik owner.
+  const quotedTargetMsg = contextInfo && contextInfo.stanzaId && contextInfo.quotedMessage
+    ? {
+        key: {
+          remoteJid: jid,
+          id: contextInfo.stanzaId,
+          participant: isGroup ? quotedParticipant : undefined,
+          fromMe: botJids.includes(normalizeJid(quotedParticipant)),
+        },
+        message: contextInfo.quotedMessage,
+        messageTimestamp: msg.messageTimestamp,
+      }
+    : null;
+  const compactRoast = (value) => {
+    let result = String(value || '').replace(/\\s+/g, ' ').trim();
+    result = result.split(' ').slice(0, 25).join(' ');
+    return result.slice(0, 180).trim();
+  };
 
   // Mode reaksi saja per grup: ZEN tidak mengirim teks sampai owner mengaktifkannya lagi.
   if (isGroup) {
@@ -215,7 +234,7 @@ async function onMessage(sock, msg) {
           jid: jid + ':roast:' + normalizeJid(roastMode.targetJid),
           config, db, authority: 'public', trigger: 'roast',
         }));
-        return sock.sendMessage(jid, { text: roastAnswer }, { quoted: msg });
+        return sock.sendMessage(jid, { text: compactRoast(roastAnswer) }, { quoted: msg });
       } catch (e) {
         log.warn('Roasting AI gagal:', e && (e.stack || e.message) || e);
         return;
