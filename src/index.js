@@ -84,6 +84,8 @@ async function onMessage(sock, msg) {
   if (!sender) { log.warn('Pengirim tidak dapat diverifikasi -> ditolak'); return; }
   const isOwner = config.owners.includes(sender);
   const isWhitelisted = config.publicAccess || isOwner || db.hasAccess(sender);
+  // Mode diam AI disimpan per grup; command bot biasa tetap diproses.
+  const isAiPaused = isGroup && db.getSetting('ai_paused:' + jid, '0') === '1';
 
   // Mute individual: hapus pesan anggota selama masa mute masih aktif.
   if (isGroup && !msg.key.fromMe) {
@@ -218,7 +220,7 @@ async function onMessage(sock, msg) {
 
   // Pahami maksud pesan dengan model AI, bukan daftar frasa/regex yang kaku.
   // Hanya command yang terdaftar yang boleh dipanggil; hak akses tetap diperiksa di sini.
-  if (text && !text.startsWith(config.prefix) && (!isGroup || isReplyToBot || isMentionedBot)) {
+  if (!isAiPaused && text && !text.startsWith(config.prefix) && (!isGroup || isReplyToBot || isMentionedBot)) {
     let intent;
     try {
       intent = await aiQueue.run(() => ai.classifyIntent({
@@ -269,7 +271,7 @@ async function onMessage(sock, msg) {
   }
 
   // AI hanya merespons jika pesan secara langsung me-reply pesan bot; mention saja tidak cukup.
-  if (!text.startsWith(config.prefix)) {
+  if (!text.startsWith(config.prefix) && !isAiPaused) {
     if (!text || !ai.getProviders(config).length) return;
     let authority = isOwner ? 'owner' : 'public';
     if (isGroup) {
