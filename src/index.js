@@ -299,6 +299,9 @@ async function onMessage(sock, msg) {
     }
   }
 
+  // Saat AI grup dibisukan, pesan biasa diabaikan tanpa dianggap command tidak dikenal.
+  if (isAiPaused && !text.startsWith(config.prefix)) return;
+
   const [rawName, ...args] = text.slice(config.prefix.length).trim().split(/\s+/);
   const name = (rawName || '').toLowerCase();
   if (!name) return;
