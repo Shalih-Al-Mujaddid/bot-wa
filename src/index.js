@@ -3,6 +3,9 @@ const fs = require('fs');
 const path = require('path');
 const pino = require('pino');
 const qrcode = require('qrcode-terminal');
+
+// Patch known Baileys 6.7.x ACK/retry issues before loading the library.
+require('../scripts/patch-baileys.js');
 const {
   default: makeWASocket,
   useMultiFileAuthState,
