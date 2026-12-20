@@ -323,7 +323,10 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
       }
     }
     if (typeof db.saveAiExchange === 'function') db.saveAiExchange(jid, text, answer, MAX_HISTORY);
-    // Rapikan jarak baris agar balasan WhatsApp tidak tampak seperti artikel panjang.\n    answer = answer.replace(/\\r\\n/g, '\\n').replace(/[ \\t]*\\n[ \\t]*/g, '\\n').replace(/\\n{2,}/g, '\\n').trim();\n    return answer.slice(0, 4000);
+    // Rapikan jarak baris agar balasan WhatsApp tidak tampak seperti artikel panjang.
+    answer = String(answer || '').replace(/\r\n/g, '\n').replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{2,}/g, '\n').trim();
+    if (!answer) throw new Error('Penyedia AI mengembalikan jawaban kosong');
+    return answer.slice(0, 4000);
   } finally {
     timers.forEach(clearTimeout);
     controllers.forEach((controller) => controller.abort());
