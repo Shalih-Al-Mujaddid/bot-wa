@@ -30,7 +30,7 @@ try {
   const target = root && path.join(root, 'lib', 'Socket', 'messages-recv.js');
   if (!target || !fs.existsSync(target)) {
     console.warn('[patch-baileys] Baileys receive source not found; skipping safely.');
-    process.exit(0);
+    throw new Error('Baileys receive source not found');
   }
 
   let source = fs.readFileSync(target, 'utf8');
