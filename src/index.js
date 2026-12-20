@@ -122,19 +122,42 @@ async function onMessage(sock, msg) {
     .map(normalizeJid);
   const isMentionedBot = botJids.some((botJid) => mentionedJids.includes(botJid));
 
+  // Mode reaksi saja per grup: ZEN tidak mengirim teks sampai owner mengaktifkannya lagi.
+  if (isGroup) {
+    const reactOnlyKey = 'ai_react_only:' + jid;
+    const reactOnly = db.getSetting(reactOnlyKey, '0') === '1';
+    const quietCommand = /\\b(diam|diem|stop|cukup|udah|sudah|selesai|berhenti|off)\\b/i.test(text);
+    const speakCommand = /\\b(ngomong|bicara|aktif|nyala|lanjut|on)\\b/i.test(text);
+
+    if (isOwner && isMentionedBot && quietCommand) {
+      db.setSetting(reactOnlyKey, '1');
+      db.setSetting('ai_roast:' + jid, '');
+      await sock.sendMessage(jid, { react: { text: '🫡', key: msg.key } });
+      return;
+    }
+
+    if (isOwner && isMentionedBot && speakCommand) {
+      db.setSetting(reactOnlyKey, '0');
+      await sock.sendMessage(jid, { react: { text: '🫡', key: msg.key } });
+      return;
+    }
+
+    if (reactOnly) {
+      // Dalam mode diam, hanya beri emoji pada pesan yang benar-benar me-reply pesan ZEN.
+      if (isReplyToBot) {
+        const reactions = ['😹', '😂', '🤣', '😼', '🙄', '💀', '🗿', '🤡'];
+        const reaction = reactions[Math.floor(Math.random() * reactions.length)];
+        await sock.sendMessage(jid, { react: { text: reaction, key: msg.key } });
+      }
+      return;
+    }
+  }
+
   // Mode roasting per grup: hanya owner yang dapat memulai dan menghentikannya.
   if (isGroup) {
     const roastKey = 'ai_roast:' + jid;
     let roastMode = null;
     try { roastMode = JSON.parse(db.getSetting(roastKey, 'null') || 'null'); } catch {}
-
-    // Perintah diam dari owner: hentikan sesi dan cukup beri reaksi emoji, tanpa pesan teks.
-    const roastStopCommand = /\\b(stop|diam|diem|cukup|udah|sudah|selesai|berhenti|off)\\b/i.test(text);
-    if (isOwner && isMentionedBot && roastStopCommand) {
-      if (roastMode) db.setSetting(roastKey, '');
-      await sock.sendMessage(jid, { react: { text: '🤐', key: msg.key } });
-      return;
-    }
 
     if (isOwner && isMentionedBot && contextInfo && contextInfo.stanzaId) {
       const targetJid = String(quotedParticipant || '');
