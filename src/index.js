@@ -80,7 +80,17 @@ async function onMessage(sock, msg) {
 
   const text = extractText(msg).trim();
   const isGroup = jid.endsWith('@g.us');
-  const sender = getSenderNumber(msg, sock);
+  // Simpan pemetaan LID owner -> nomor asli saat WhatsApp menyediakan PN/Alt.
+  // Pemetaan ini persisten di SQLite agar identitas owner tetap dikenali di grup.
+  const rawSenderJid = isGroup ? (msg.key.participant || '') : jid;
+  let sender = getSenderNumber(msg, sock);
+  if (sender && config.owners.includes(sender) && rawSenderJid.endsWith('@lid')) {
+    db.setSetting('owner_lid:' + rawSenderJid, sender);
+  }
+  if (!sender && rawSenderJid.endsWith('@lid')) {
+    const mappedOwner = normalizeNumber(db.getSetting('owner_lid:' + rawSenderJid, ''));
+    if (mappedOwner && config.owners.includes(mappedOwner)) sender = mappedOwner;
+  }
   if (!sender) { log.warn('Pengirim tidak dapat diverifikasi -> ditolak'); return; }
   const isOwner = config.owners.includes(sender);
   const isWhitelisted = config.publicAccess || isOwner || db.hasAccess(sender);
