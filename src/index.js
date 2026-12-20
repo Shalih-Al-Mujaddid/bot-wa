@@ -128,16 +128,12 @@ async function onMessage(sock, msg) {
     let roastMode = null;
     try { roastMode = JSON.parse(db.getSetting(roastKey, 'null') || 'null'); } catch {}
 
-    // Owner dapat menghentikan sesi dengan tag ZEN + stop/diam/udah/cukup.
-    // Jangan pakai anchored regex: extractText bisa menyertakan teks mention di depan.
-    const roastStopCommand = /\b(stop|diam|diem|cukup|udah|sudah|selesai|berhenti|off)\b/i.test(text);
-    if (isOwner && roastStopCommand) {
-      if (roastMode) {
-        db.setSetting(roastKey, '');
-        return reply('🛑 mode roasting dimatikan sama owner 😹');
-      }
-      // Jangan mengganggu chat biasa jika tidak ada sesi roasting.
-      if (isMentionedBot) return reply('ℹ️ belum ada mode roasting yang aktif');
+    // Perintah diam dari owner: hentikan sesi dan cukup beri reaksi emoji, tanpa pesan teks.
+    const roastStopCommand = /\\b(stop|diam|diem|cukup|udah|sudah|selesai|berhenti|off)\\b/i.test(text);
+    if (isOwner && isMentionedBot && roastStopCommand) {
+      if (roastMode) db.setSetting(roastKey, '');
+      await sock.sendMessage(jid, { react: { text: '🤐', key: msg.key } });
+      return;
     }
 
     if (isOwner && isMentionedBot && contextInfo && contextInfo.stanzaId) {
