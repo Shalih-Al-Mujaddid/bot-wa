@@ -18,10 +18,10 @@ if (markerIndex < 0 || source.indexOf(marker, markerIndex + marker.length) >= 0)
 const ack = 'await sendMessageAck(node);';
 const beforeMarker = source.slice(0, markerIndex);
 const lastAckIndex = beforeMarker.lastIndexOf(ack);
-if (lastAckIndex >= 0 && /^\\s*$/.test(beforeMarker.slice(lastAckIndex + ack.length))) {
+if (lastAckIndex >= 0 && /^\s*$/.test(beforeMarker.slice(lastAckIndex + ack.length))) {
   console.log('[patch-baileys] Successful-message ACK already present.');
 } else {
-  source = source.slice(0, markerIndex) + ack + '\\n\\t\\t\\t\\t\\t' + source.slice(markerIndex);
+  source = source.slice(0, markerIndex) + ack + '\n\t\t\t\t\t' + source.slice(markerIndex);
   fs.writeFileSync(target, source, 'utf8');
   console.log('[patch-baileys] Restored successful-message ACK.');
 }
