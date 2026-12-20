@@ -168,7 +168,7 @@ async function requestCompatible(provider, system, history, userText, signal) {
   return answer;
 }
 
-async function classifyIntent({ text, config, commandNames = [] }) {
+async function classifyIntent({ text, config, commandNames = [], history = [] }) {
   const providers = getProviders(config);
   if (!providers.length || !String(text || '').trim()) return null;
   const system = [
@@ -183,6 +183,11 @@ async function classifyIntent({ text, config, commandNames = [] }) {
     'Jangan menjalankan tindakan owner/admin/moderasi, perubahan akses, atau tindakan yang berdampak pada orang lain melalui interpretasi bahasa alami. Untuk maksud seperti itu pilih chat agar pengguna memakai perintah eksplisit.',
     'Obrolan biasa, pertanyaan pengetahuan, candaan, dan percakapan bukan permintaan command: type chat.',
     'Jika maksudnya meminta fitur tetapi target/argumen penting tidak jelas: type clarify.',
+    'Gunakan riwayat percakapan sebagai konteks penting. Pahami typo, variasi ejaan, singkatan, dan pesan lanjutan seperti "ganti font", "yang biru", "coba lagi", atau "ubah tulisannya".',
+    'Jika pesan terbaru adalah revisi dari hasil/perintah sebelumnya, jangan meminta pengguna mengulang dari awal. Pilih command yang sama dan susun ulang seluruh argumen berdasarkan riwayat, termasuk teks/target sebelumnya yang masih relevan.',
+    'Contoh: setelah pengguna meminta "buat brat tulisan hai semua", pesan "coba font sans serif" tetap memilih command brat/bratb dan argumen lengkap ["hai semua","--font=sans-serif"].',
+    'Contoh: "tampilin mennu" berarti menu. "buatin bratt halo" berarti brat/bratb dengan teks halo.',
+    'Jangan menganggap pesan revisi sebagai obrolan baru jika konteks sebelumnya jelas. Jika konteks tidak cukup, tanyakan singkat.',
     'Jangan menafsirkan angka atau jawaban singkat sebagai command kecuali konteks jelas.'
   ].join('\n');
   const provider = providers[0];
@@ -190,8 +195,8 @@ async function classifyIntent({ text, config, commandNames = [] }) {
   const timer = setTimeout(() => controller.abort(), 3500);
   try {
     const raw = provider.type === 'gemini'
-      ? await requestGemini(provider, system, [], String(text).slice(0, 1200), controller.signal)
-      : await requestCompatible(provider, system, [], String(text).slice(0, 1200), controller.signal);
+      ? await requestGemini(provider, system, history, String(text).slice(0, 1200), controller.signal)
+      : await requestCompatible(provider, system, history, String(text).slice(0, 1200), controller.signal);
     const cleaned = raw.replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/i, '').trim();
     const parsed = JSON.parse(cleaned);
     if (parsed.type === 'command' && commandNames.includes(String(parsed.name || '').toLowerCase())) {
