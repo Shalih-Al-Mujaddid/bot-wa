@@ -122,6 +122,69 @@ async function onMessage(sock, msg) {
     .map(normalizeJid);
   const isMentionedBot = botJids.some((botJid) => mentionedJids.includes(botJid));
 
+  // Mode roasting per grup: hanya owner yang dapat memulai dan menghentikannya.
+  if (isGroup) {
+    const roastKey = 'ai_roast:' + jid;
+    let roastMode = null;
+    try { roastMode = JSON.parse(db.getSetting(roastKey, 'null') || 'null'); } catch {}
+
+    if (isOwner && isMentionedBot && /^stop\\b/i.test(text.trim())) {
+      if (roastMode) {
+        db.setSetting(roastKey, '');
+        return reply('🛑 mode roasting dimatikan sama owner 😹');
+      }
+      return reply('ℹ️ belum ada mode roasting yang aktif');
+    }
+
+    if (isOwner && isMentionedBot && contextInfo && contextInfo.stanzaId && quotedParticipant) {
+      const targetJid = String(quotedParticipant);
+      if (!botJids.includes(normalizeJid(targetJid))) {
+        const quotedText = extractText({ message: contextInfo.quotedMessage || {} }).trim();
+        if (!quotedText) return reply('❌ pesan yang lu reply nggak kebaca. coba reply pesan member lalu tag @ZEN lagi');
+        if (normalizeJid(targetJid) === normalizeJid(msg.key.participant || '')) {
+          return reply('😹 masa roasting diri sendiri? reply pesan member lain dulu');
+        }
+        const targetName = String(msg.pushName || 'member').slice(0, 40);
+        const prompt = 'Owner mengaktifkan mode roasting untuk member yang pesannya dikutip. Nama pengirim pesan: ' + targetName +
+          '. Isi pesan member yang dikutip: "' + quotedText.slice(0, 1000) +
+          '". Mulai balas dengan roasting ringan, cerdas, spontan, dan lucu. Jangan menyerang hal sensitif, keluarga, fisik, identitas, agama, atau kondisi pribadi. Balas langsung sebagai ZEN, singkat seperti chat grup.';
+        try {
+          const firstRoast = await aiQueue.run(() => ai.ask({
+            text: prompt,
+            jid: jid + ':roast:' + normalizeJid(targetJid),
+            config, db, authority: 'owner', trigger: 'roast_start',
+          }));
+          db.setSetting(roastKey, JSON.stringify({ targetJid, startedBy: sender, startedAt: Date.now() }));
+          await sock.sendMessage(jid, {
+            text: '@' + targetJid.split('@')[0].split(':')[0] + ' ' + firstRoast,
+            mentions: [targetJid],
+          }, { quoted: msg });
+          return;
+        } catch (e) {
+          log.warn('Gagal memulai mode roasting:', e && e.message);
+          return reply('⚠️ ZEN lagi gagal nyiapin roasting. coba sekali lagi');
+        }
+      }
+    }
+
+    if (roastMode && normalizeJid(msg.key.participant || '') === normalizeJid(roastMode.targetJid || '')) {
+      if (isAiPaused) return;
+      if (!text || text.startsWith(config.prefix) || !ai.getProviders(config).length) return;
+      try {
+        const roastAnswer = await aiQueue.run(() => ai.ask({
+          text: 'Member yang sedang diajak adu bacot membalas: "' + text.slice(0, 1200) +
+            '". Balas balik dengan roasting yang cerdas, spontan, lucu, dan setara intensitasnya. Tetap playful, jangan menyerang keluarga, fisik, identitas, agama, trauma, atau kondisi pribadi. Jangan mengajak anggota lain mengeroyoknya. Mode tetap aktif sampai owner sendiri tag @ZEN dan mengetik stop.',
+          jid: jid + ':roast:' + normalizeJid(roastMode.targetJid),
+          config, db, authority: 'public', trigger: 'roast',
+        }));
+        return sock.sendMessage(jid, { text: roastAnswer }, { quoted: msg });
+      } catch (e) {
+        log.warn('Roasting AI gagal:', e && e.message);
+        return;
+      }
+    }
+  }
+
   // Di grup, AI publik hanya merespons jika bot di-mention atau pesan me-reply bot.
 
   // --- PILIHAN AUDIO AUDIUS ---
