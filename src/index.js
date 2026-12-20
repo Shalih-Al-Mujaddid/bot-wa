@@ -394,12 +394,12 @@ async function onMessage(sock, msg) {
     let intent;
     // Pertanyaan waktu saat ini dan uptime dibedakan secara deterministik.
     // Jangan biarkan classifier menukar "jam berapa sekarang?" dengan command runtime.
-    const normalizedQuestion = text.toLowerCase().replace(/[’']/g, '').replace(/\\s+/g, ' ').trim();
-    const asksUptime = /\\b(uptime|lama\\s+(?:bot\\s+)?aktif|sudah\\s+aktif\\s+berapa|aktif\\s+berapa\\s+lama|sejak\\s+kapan\\s+(?:bot\\s+)?aktif)\\b/i.test(normalizedQuestion);
+    const normalizedQuestion = text.toLowerCase().replace(/[’']/g, '').replace(/\s+/g, ' ').trim();
+    const asksUptime = /\b(uptime|lama\s+(?:bot\s+)?aktif|sudah\s+aktif\s+berapa|aktif\s+berapa\s+lama|sejak\s+kapan\s+(?:bot\s+)?aktif)\b/i.test(normalizedQuestion);
     const asksCurrentTime = !asksUptime && (
-      /\\b(jam|pukul|waktu)\\b.*\\b(sekarang|skrng|saat\\s+ini|berapa|brp|brapa|brpa)\\b/i.test(normalizedQuestion) ||
-      /\\b(sekarang|skrng|saat\\s+ini)\\b.*\\b(jam|pukul|waktu)\\b/i.test(normalizedQuestion) ||
-      /\\bjam\\s*(?:brp|brapa|brpa|berapa)\\b/i.test(normalizedQuestion)
+      /\b(jam|pukul|waktu)\b.*\b(sekarang|skrng|saat\s+ini|berapa|brp|brapa|brpa)\b/i.test(normalizedQuestion) ||
+      /\b(sekarang|skrng|saat\s+ini)\b.*\b(jam|pukul|waktu)\b/i.test(normalizedQuestion) ||
+      /\bjam\s*(?:brp|brapa|brpa|berapa)\b/i.test(normalizedQuestion)
     );
     if (asksCurrentTime) intent = { type: 'command', name: 'tanggal', args: [] };
     else if (asksUptime) intent = { type: 'command', name: 'runtime', args: [] };
