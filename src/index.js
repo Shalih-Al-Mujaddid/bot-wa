@@ -19,7 +19,7 @@ const { commands } = require('./commands');
 const { startAdminApi } = require('./adminApi');
 const ai = require('./ai');
 const aiQueue = require('./aiQueue');
-const { log, getSenderNumber, extractText, getMessageContextInfo, toNum, jidToNumber, isParticipantAdmin } = require('./utils');
+const { log, getSenderNumber, extractText, getMessageContextInfo, toNum, jidToNumber, normalizeNumber, isParticipantAdmin } = require('./utils');
 
 // Muat prefix tersimpan dari SQLite jika ada
 const savedPrefix = db.getSetting('prefix');
@@ -183,7 +183,22 @@ async function onMessage(sock, msg) {
       if (!targetJid || !targetJid.includes('@')) {
         return reply('❌ pengirim pesan yang lu reply nggak kebaca. reply langsung pesan membernya, lalu tag @ZEN');
       }
-      const quotedNumber = jidToNumber(targetJid);
+      let quotedNumber = jidToNumber(targetJid);
+      if (!quotedNumber) {
+        try {
+          const meta = await sock.groupMetadata(jid);
+          const targetParticipant = (meta.participants || []).find((p) =>
+            [p.id, p.lid, p.phoneNumber, p.jid].some((value) =>
+              normalizeJid(value) === normalizeJid(targetJid)
+            )
+          );
+          quotedNumber = normalizeNumber(targetParticipant && targetParticipant.phoneNumber) ||
+            jidToNumber(targetParticipant && targetParticipant.id) ||
+            jidToNumber(targetParticipant && targetParticipant.jid);
+        } catch (e) {
+          log.warn('Gagal mencocokkan identitas target roasting:', e && e.message);
+        }
+      }
       const currentParticipant = msg.key.participant || jid;
       if (normalizeJid(targetJid) === normalizeJid(currentParticipant) ||
           (quotedNumber && String(quotedNumber) === String(sender)) ||
@@ -209,7 +224,7 @@ async function onMessage(sock, msg) {
           if (typeof firstRoast !== 'string' || !firstRoast.trim() || firstRoast.trim().toLowerCase() === 'undefined') {
             throw new Error('AI tidak menghasilkan teks roasting yang valid');
           }
-          db.setSetting(roastKey, JSON.stringify({ targetJid, startedBy: sender, startedAt: Date.now() }));
+          db.setSetting(roastKey, JSON.stringify({ targetJid, targetNumber: quotedNumber || null, startedBy: sender, startedAt: Date.now() }));
           await sock.sendMessage(jid, {
             text: firstRoast.trim(),
           }, { quoted: msg });
@@ -221,7 +236,11 @@ async function onMessage(sock, msg) {
       }
     }
 
-    if (roastMode && normalizeJid(msg.key.participant || '') === normalizeJid(roastMode.targetJid || '')) {
+    const sameRoastTarget = Boolean(roastMode && (
+      normalizeJid(msg.key.participant || '') === normalizeJid(roastMode.targetJid || '') ||
+      (roastMode.targetNumber && sender === String(roastMode.targetNumber))
+    ));
+    if (roastMode && sameRoastTarget) {
       // Saat sesi aktif, ZEN hanya membalas jika target me-reply pesan ZEN.
       // Pesan biasa target (yang tidak mengutip pesan bot) harus diabaikan.
       if (!isReplyToBot) return;
