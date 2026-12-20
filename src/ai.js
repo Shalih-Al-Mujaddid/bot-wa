@@ -328,7 +328,7 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
     if (!answer) throw new Error('Penyedia AI mengembalikan jawaban kosong');
     if (isRoast) {
       const words = answer.split(/\s+/);
-      if (words.length > 25) answer = words.slice(0, 25).join('');
+      if (words.length > 25) answer = words.slice(0, 25).join(' ');
       if (answer.length > 180) answer = answer.slice(0, 177).replace(/\s+\S*$/, '') + '…';
     } else {
       answer = answer.slice(0, 4000);
