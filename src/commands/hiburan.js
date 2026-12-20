@@ -83,7 +83,7 @@ function wrapText(text, maxCharsPerLine) {
   return lines;
 }
 
-async function renderBratSticker(text, size = 'big') {
+async function renderBratSticker(text, size = 'big', font = 'condensed') {
   const clean = String(text || '').trim().slice(0, 180);
   if (!clean) throw new Error('Teks stiker kosong');
 
@@ -143,10 +143,18 @@ async function renderBratSticker(text, size = 'big') {
 
   // Gaya referensi Pinterest: bidang abu-abu sangat muda, teks hitam,
   // sans-serif condensed, rata kiri, dan rapat seperti meme tipografi.
+  const fontFamilies = {
+    condensed: 'DejaVu Sans Condensed, Liberation Sans Narrow, Arial, sans-serif',
+    'sans-serif': 'Arial, Helvetica, DejaVu Sans, sans-serif',
+    serif: 'Georgia, Times New Roman, serif',
+    monospace: 'DejaVu Sans Mono, Courier New, monospace',
+    rounded: 'Arial Rounded MT Bold, Trebuchet MS, Arial, sans-serif',
+  };
+  const selectedFont = Object.prototype.hasOwnProperty.call(fontFamilies, font) ? font : 'condensed';
   const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
     <rect width="512" height="512" fill="#F3F3F3"/>
-    <text text-anchor="start" font-family="DejaVu Sans Condensed, Liberation Sans Narrow, Arial, sans-serif"
-      font-stretch="condensed" font-weight="400" font-size="${fontSize}" fill="#111111"
+    <text text-anchor="start" font-family="${fontFamilies[selectedFont]}"
+      font-weight="400" font-size="${fontSize}" fill="#111111"
       stroke="#111111" stroke-width="0.35" stroke-linejoin="round"
       paint-order="stroke fill">${tspans}</text>
   </svg>`;
@@ -155,10 +163,18 @@ async function renderBratSticker(text, size = 'big') {
 }
 
 async function sendBratSticker({ sock, msg, jid, args, reply, size }) {
-  const text = args.join(' ').trim();
+  const allowedFonts = ['condensed', 'sans-serif', 'serif', 'monospace', 'rounded'];
+  let font = 'condensed';
+  const textParts = [];
+  for (const arg of args) {
+    const match = String(arg).match(/^--font=(.+)$/i);
+    if (match && allowedFonts.includes(match[1].toLowerCase())) font = match[1].toLowerCase();
+    else textParts.push(String(arg));
+  }
+  const text = textParts.join(' ').trim();
   if (!text) return reply(`Format: ${config.prefix}${size === 'big' ? 'bratb' : 'bratk'} <teks>`);
   try {
-    const webp = await renderBratSticker(text, size);
+    const webp = await renderBratSticker(text, size, font);
     await sock.sendMessage(jid, { sticker: webp }, { quoted: msg });
   } catch (e) {
     log.error('Brat sticker error:', e && e.message);
