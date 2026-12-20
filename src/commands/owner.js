@@ -69,6 +69,32 @@ module.exports = {
   },
 
 
+  ai: {
+    category: 'owner',
+    owner: true,
+    group: true,
+    desc: (p) => `Atur mode AI grup → ${p}ai diam/aktif/status`,
+    async run({ jid, args, reply }) {
+      const mode = String(args[0] || '').toLowerCase();
+      const key = 'ai_paused:' + jid;
+      const paused = db.getSetting(key, '0') === '1';
+      if (mode === 'diam' || mode === 'off' || mode === 'mati') {
+        db.setSetting(key, '1');
+        return reply('🔇 Mode AI grup ini sekarang DIAM. Command bot lainnya tetap aktif. Aktifkan lagi dengan .ai aktif.');
+      }
+      if (mode === 'aktif' || mode === 'on' || mode === 'nyala') {
+        db.setSetting(key, '0');
+        return reply('🔊 Mode AI grup ini kembali AKTIF. ZEN bisa menjawab saat dipanggil.');
+      }
+      if (mode === 'status' || !mode) {
+        return reply(paused
+          ? '🔇 Status AI grup ini: DIAM. Gunakan .ai aktif untuk mengaktifkan.'
+          : '🔊 Status AI grup ini: AKTIF. Gunakan .ai diam untuk membisukan.');
+      }
+      return reply('Format: .ai diam, .ai aktif, atau .ai status');
+    },
+  },
+
   lockbot: {
     category: 'owner',
     owner: true,
