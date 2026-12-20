@@ -361,6 +361,18 @@ async function onMessage(sock, msg) {
     groupChatContext.set(jid, recent);
   }
 
+  // DM owner adalah kanal konfigurasi: instruksi eksplisit disimpan sebagai aturan global.
+  // Pertanyaan dan percakapan biasa tetap diteruskan ke AI, bukan dianggap pengaturan.
+  if (isOwner && !isGroup && text && !text.startsWith(config.prefix) && !/^uy\\s*:/i.test(text)) {
+    const ownerInstruction = /^(?:tolong\\s+)?(?:ubah|ganti|jadikan|atur|setel|tambahkan|tambah|kurangi|naikkan|turunkan|perbaiki|biasakan|ingat(?:lah)?|mulai sekarang|ke depannya|mulai saat ini|jangan|hindari|utamakan|prioritaskan|buat\\s+(?:agar|supaya|jadi)|simpan aturan|terapkan aturan)\\b/i.test(text.trim());
+    const looksLikeQuestion = /^(?:apa|siapa|kenapa|mengapa|bagaimana|gimana|kapan|dimana|di mana|apakah|bisakah|bolehkah|berapa|mana|kok|kenapa)\\b/i.test(text.trim()) || /\\?\\s*$/.test(text.trim());
+    if (ownerInstruction && !looksLikeQuestion) {
+      const rule = text.trim().slice(0, 500);
+      const saved = db.addAiRule(rule);
+      return reply('🧠 siap, instruksi lu gue simpan sebagai aturan global ZEN. aturan aktif: ' + saved.count + '/30. aturan ini berlaku di percakapan berikutnya.');
+    }
+  }
+
   // Masukan khusus owner untuk mengajari perilaku AI: uy: <aturan>
   if (isOwner && /^uy\s*:/i.test(text)) {
     const rule = text.replace(/^uy\s*:/i, '').trim();
