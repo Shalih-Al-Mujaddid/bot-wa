@@ -191,8 +191,16 @@ async function classifyIntent({ text, config, commandNames = [], jid = '', db = 
     const shortFollowUp = /^(sebutkan semuanya|sebutin semuanya|semuanya|semua|siapa aja|siapa saja|orangnya siapa|nama namanya|nama-namanya|hanya satu|cuma satu|satu doang|bener|benar|kok|terus|lanjut|yang tadi|maksudnya)$/i
       .test(followUpText);
     const asksForNames = /\b(siapa|nama|sebutkan|sebutin|daftar|list|semua|semuanya|orangnya|orngnya)\b/i.test(followUpText);
-    const asksForCount = /\b(berapa|brp|brpa|jumlah|total|hanya|cuma|doang|satu|orang|lain|lainnya)\b|\b\d+\b/i.test(followUpText);
-    const followUpCommand = asksForCount ? 'aktivitas' : asksForNames ? 'pernahchat' : shortFollowUp ? 'aktivitas' : null;
+    // Angka pada rujukan seperti "nomor 2" bukan pertanyaan jumlah.
+    const asksForCount = /\b(berapa|brp|brpa|jumlah|total|hanya|cuma|doang|satu|orang|lain|lainnya)\b/i.test(followUpText);
+    const asksForMessageContent = /\b(apa|gimana|bagaimana)\b.*\b(isi|pesan|chat|percakapan)\b|\bisi\s+(?:chat|pesan)\b/i.test(followUpText);
+    const referencesNumberedUser = /\b(nomor|no|ke)\s*(\d+|satu|dua|tiga|empat|lima)\b/i.test(followUpText);
+
+    if (/pengguna yang pernah chat pribadi|pernah chat pribadi/.test(lastAssistantText) &&
+        asksForMessageContent && referencesNumberedUser && commandNames.includes('detaildm')) {
+      return { type: 'command', name: 'detaildm', args: [] };
+    }
+    const followUpCommand = asksForCount ? 'jumlahdm' : asksForNames ? 'pernahchat' : shortFollowUp ? 'jumlahdm' : null;
 
     if (/pengguna yang pernah chat pribadi|pernah chat pribadi/.test(lastAssistantText) &&
         followUpCommand && commandNames.includes(followUpCommand)) {
@@ -230,11 +238,13 @@ async function classifyIntent({ text, config, commandNames = [], jid = '', db = 
     if (has(/\b(status|kondisi)\b/) && has(/\b(bot|zen)\b/) && commandNames.includes('statuszen')) {
       return { type: 'command', name: 'statuszen', args: [] };
     }
-    const asksDmCount = has(/\b(berapa|brpa|brp|jumlah|total)\b/) &&
-      has(/\b(orang|pengguna|user)\b/) &&
+    const asksDmCount = has(/\b(ada|berapa|brpa|brp|jumlah|total|hanya|cuma)\b/) &&
       has(/\b(chat|ngechat|hubungi|dm)\b/) &&
       has(/\b(pribadi|personal|dm|inbox)\b/);
-    if ((has(/\b(aktivitas|statistik)\b/) || asksDmCount) && commandNames.includes('aktivitas')) {
+    if (asksDmCount && commandNames.includes('jumlahdm')) {
+      return { type: 'command', name: 'jumlahdm', args: [] };
+    }
+    if (has(/\b(aktivitas|statistik)\b/) && commandNames.includes('aktivitas')) {
       return { type: 'command', name: 'aktivitas', args: [] };
     }
     if (has(/\b(siapa|daftar|list)\b/) && has(/\b(pernah chat|dm|chat pribadi)\b/) && commandNames.includes('pernahchat')) {
