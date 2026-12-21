@@ -357,6 +357,28 @@ module.exports = {
     },
   },
 
+  jumlahdm: {
+    hidden: true,
+    category: 'owner',
+    owner: true,
+    desc: 'Hitung pengguna yang pernah chat pribadi',
+    async run({ reply }) {
+      const stats = db.getUserActivityStats() || {};
+      const total = Number(stats.dm_users) || 0;
+      return reply('👥 Ada *' + total + ' pengguna* yang pernah chat pribadi dengan ZEN.');
+    },
+  },
+
+  detaildm: {
+    hidden: true,
+    category: 'owner',
+    owner: true,
+    desc: 'Informasi ketersediaan isi pesan DM pengguna',
+    async run({ reply }) {
+      return reply('🔒 Isi chat pengguna tidak tersimpan di catatan aktivitas ZEN. Sistem hanya mencatat nomor, nama profil, waktu interaksi, dan jumlah pesan DM/grup. Jadi isi chat lama pengguna nomor tersebut tidak bisa ditampilkan dan ZEN tidak akan mengarang isinya.');
+    },
+  },
+
   pernahchat: {
     hidden: true,
     category: 'owner',
