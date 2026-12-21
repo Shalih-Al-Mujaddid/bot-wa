@@ -484,7 +484,7 @@ async function onMessage(sock, msg) {
         .map(([name, cmd]) => {
           const description = typeof cmd.desc === 'function' ? cmd.desc(config.prefix) : cmd.desc;
           return config.prefix + name + ': ' + String(description || cmd.category || 'perintah bot');
-        }).join('\\n');
+        }).join('\n');
       const answer = await aiQueue.run(() => ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? (isMentionedBot ? 'mention' : 'reply') : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [], ownerTemporaryInstruction, commandKnowledge }));
       return reply(answer);
     } catch (e) {
