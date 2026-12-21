@@ -74,7 +74,17 @@ CREATE TABLE IF NOT EXISTS group_settings (
   antilink   INTEGER NOT NULL DEFAULT 0,
   welcome    INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);`);
+,
+CREATE TABLE IF NOT EXISTS user_activity (
+  number TEXT PRIMARY KEY,
+  push_name TEXT NOT NULL DEFAULT '',
+  first_seen TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen TEXT NOT NULL DEFAULT (datetime('now')),
+  message_count INTEGER NOT NULL DEFAULT 0,
+  dm_message_count INTEGER NOT NULL DEFAULT 0,
+  group_message_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_user_activity_last_seen ON user_activity(last_seen);`;`);
 
 const q = {
   has:    db.prepare('SELECT 1 FROM access WHERE number = ?'),
@@ -118,10 +128,27 @@ const q = {
   setGrp: db.prepare(`INSERT INTO group_settings (jid, antilink, welcome, updated_at)
     VALUES (?, ?, ?, datetime('now'))
     ON CONFLICT(jid) DO UPDATE SET antilink = excluded.antilink, welcome = excluded.welcome, updated_at = datetime('now')`),
+  recordActivity: db.prepare(`INSERT INTO user_activity (number, push_name, first_seen, last_seen, message_count, dm_message_count, group_message_count)
+    VALUES (?, ?, datetime('now'), datetime('now'), 1, ?, ?)
+    ON CONFLICT(number) DO UPDATE SET
+      push_name = CASE WHEN excluded.push_name <> '' THEN excluded.push_name ELSE user_activity.push_name END,
+      last_seen = datetime('now'), message_count = user_activity.message_count + 1,
+      dm_message_count = user_activity.dm_message_count + excluded.dm_message_count,
+      group_message_count = user_activity.group_message_count + excluded.group_message_count`),
+  activityCount: db.prepare('SELECT COUNT(*) AS total, SUM(CASE WHEN dm_message_count > 0 THEN 1 ELSE 0 END) AS dm_users, SUM(CASE WHEN group_message_count > 0 THEN 1 ELSE 0 END) AS group_users FROM user_activity'),
+  listDmActivity: db.prepare('SELECT number, push_name, first_seen, last_seen, message_count, dm_message_count, group_message_count FROM user_activity WHERE dm_message_count > 0 ORDER BY last_seen DESC LIMIT ? OFFSET ?'),
 };
 
 module.exports = {
   raw: db,
+  recordUserActivity: (number, pushName, isGroup) => {
+    const cleanNumber = String(number || '').replace(/\\D/g, '');
+    if (!/^\\d{8,15}$/.test(cleanNumber)) return false;
+    q.recordActivity.run(cleanNumber, String(pushName || '').slice(0, 80), isGroup ? 0 : 1, isGroup ? 1 : 0);
+    return true;
+  },
+  getUserActivityStats: () => q.activityCount.get(),
+  listDmUsers: (limit = 30, offset = 0) => q.listDmActivity.all(Math.max(1, Math.min(100, Number(limit) || 30)), Math.max(0, Number(offset) || 0)),
   hasAccess: (n) => !!q.has.get(String(n)),
   addAccess: (n, label, by) => {
     const r = q.add.run(String(n), label || '', String(by));
