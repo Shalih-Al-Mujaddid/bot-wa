@@ -452,11 +452,24 @@ async function onMessage(sock, msg) {
           }
         }
         log.info('NATURAL INTENT ' + sender + ' -> ' + config.prefix + name);
-        return cmd.run({
+        // Simpan pasangan pesan + jawaban untuk command data read-only owner DM,
+        // agar follow-up seperti "sebutkan semuanya" tetap punya konteks.
+        const contextualCommands = new Set(['aktivitas', 'pernahchat', 'daftargrup', 'jumlahgrup', 'statuszen']);
+        let commandReplyText = '';
+        const contextualReply = async (message, ...replyArgs) => {
+          if (typeof message === 'string') commandReplyText = message;
+          return reply(message, ...replyArgs);
+        };
+        const result = await cmd.run({
           sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta,
-          args: intent.args || [], reply, pendingPlay,
+          args: intent.args || [], reply: contextualReply, pendingPlay,
           groupContext: isGroup ? (groupChatContext.get(jid) || []) : [],
         });
+        if (isOwner && !isGroup && contextualCommands.has(name) && commandReplyText) {
+          try { db.saveAiExchange(jid, text, commandReplyText, 12); }
+          catch (e) { log.warn('Gagal menyimpan konteks command owner:', e && e.message); }
+        }
+        return result;
       }
     }
   }
