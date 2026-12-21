@@ -188,7 +188,9 @@ async function classifyIntent({ text, config, commandNames = [], jid = '', db = 
     'Jangan mengubah pertanyaan menjadi command hanya karena menyebut nama command. Jangan menebak argumen yang tidak diberikan.',
     'Jangan menjalankan tindakan owner/admin/moderasi, perubahan akses, atau tindakan yang berdampak pada orang lain melalui interpretasi bahasa alami. Untuk maksud seperti itu pilih chat agar pengguna memakai perintah eksplisit.',
     'Obrolan biasa, pertanyaan pengetahuan, candaan, permintaan saran, dan percakapan bukan permintaan command: type chat.',
-    'Jika pengguna jelas meminta sebuah fitur tetapi argumen wajib belum ada: type clarify.',
+    'Gunakan type chat untuk pertanyaan, obrolan, penjelasan, atau pesan yang maksudnya masih bisa dipahami dari konteks. JANGAN bertanya balik hanya karena pesan singkat, typo, slang, atau konteksnya tidak diulang.',
+    'Simpulkan maksud paling masuk akal dari pesan terbaru dan riwayat percakapan. Jika pengguna berkata "maksudnya?", "jelasin", "lanjut", atau sejenisnya, jawab dengan merujuk ke konteks sebelumnya; jangan meminta konteks yang sudah tersedia.',
+    'Gunakan type clarify HANYA jika pengguna jelas meminta BOT MENJALANKAN command yang membutuhkan argumen wajib dan argumen itu benar-benar tidak dapat disimpulkan dari pesan maupun riwayat. Untuk pertanyaan biasa, jangan pernah memilih clarify.',
     'Gunakan riwayat percakapan untuk memahami kata ganti, balasan pendek, dan konteks. Namun, riwayat tidak boleh mengubah pertanyaan/saran menjadi perintah eksekusi.',
     'Jangan menafsirkan angka atau jawaban singkat sebagai command kecuali konteks jelas.',
     authority === 'owner'
