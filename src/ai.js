@@ -168,13 +168,14 @@ async function requestCompatible(provider, system, history, userText, signal, tr
   return answer;
 }
 
-async function classifyIntent({ text, config, commandNames = [], jid = '', db = null, authority = 'public' }) {
+async function classifyIntent({ text, config, commandNames = [], jid = '', db = null, authority = 'public', ownerAccess = false }) {
   const providers = getProviders(config);
   if (!providers.length || !String(text || '').trim()) return null;
   const system = [
     'Tugas: pahami pesan WhatsApp berbahasa manusia sehari-hari dan tentukan apakah pengguna bermaksud menjalankan salah satu perintah bot.',
     'Pahami bahasa Indonesia informal, slang, singkatan, typo, variasi susunan kata, dan maksud tersirat. Jangan bergantung pada frasa contoh tertentu.',
     'Daftar command yang benar-benar tersedia: ' + commandNames.join(', '),
+    ownerAccess ? 'OWNER MODE: owner boleh meminta pemeriksaan data operasional bot dengan bahasa alami. Pilih command internal read-only yang paling tepat; jangan menjawab dengan tebakan jika data dapat diambil dari command.' : '',
     'Balas HANYA JSON valid tanpa markdown dengan salah satu bentuk:',
     '{"type":"command","name":"nama_command","args":["argumen"]}',
     '{"type":"chat"}',
@@ -186,7 +187,7 @@ async function classifyIntent({ text, config, commandNames = [], jid = '', db = 
     'Contoh tambahan: "skrng jam brpa?" = command tanggal; "sekarang jam berapa?" = command tanggal; "pukul berapa saat ini?" = command tanggal; "bot aktif berapa lama?" = command runtime; "berapa uptime bot?" = command runtime; "kamu masih aktif?" = chat.',
 
     'Jangan mengubah pertanyaan menjadi command hanya karena menyebut nama command. Jangan menebak argumen yang tidak diberikan.',
-    'Jangan menjalankan tindakan owner/admin/moderasi, perubahan akses, atau tindakan yang berdampak pada orang lain melalui interpretasi bahasa alami. Untuk maksud seperti itu pilih chat agar pengguna memakai perintah eksplisit.',
+    'Untuk owner: pertanyaan baca-saja seperti statistik, daftar grup, aktivitas, status bot, dan inventaris fitur boleh langsung dipetakan ke command internal yang tersedia. Untuk aksi yang mengubah keadaan, berdampak pada anggota, menghapus data, mengubah akses, atau berisiko, jangan mengeksekusi dari kalimat ambigu; minta konfirmasi yang jelas atau arahkan ke command eksplisit. Untuk non-owner, tetap patuhi daftar command dan batas akses.',
     'Obrolan biasa, pertanyaan pengetahuan, candaan, permintaan saran, dan percakapan bukan permintaan command: type chat.',
     'Gunakan type chat untuk pertanyaan, obrolan, penjelasan, atau pesan yang maksudnya masih bisa dipahami dari konteks. JANGAN bertanya balik hanya karena pesan singkat, typo, slang, atau konteksnya tidak diulang.',
     'Simpulkan maksud paling masuk akal dari pesan terbaru dan riwayat percakapan. Jika pengguna berkata "maksudnya?", "jelasin", "lanjut", atau sejenisnya, jawab dengan merujuk ke konteks sebelumnya; jangan meminta konteks yang sudah tersedia.',
