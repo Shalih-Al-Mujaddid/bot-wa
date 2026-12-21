@@ -331,6 +331,17 @@ module.exports = {
     },
   },
 
+  privasi: {
+    category: 'hiburan',
+    desc: 'Informasi data yang diproses dan disimpan bot',
+    async run({ reply }) {
+      return reply('🔐 *Informasi Privasi ZEN*\\n\\n' +
+        'Untuk menjalankan bot, sistem dapat mencatat nomor WhatsApp, nama profil yang tersedia, waktu interaksi, dan jumlah pesan DM/grup. Catatan aktivitas tidak menyimpan isi pesan.\\n\\n' +
+        'Jika AI digunakan, isi pesan dan sebagian riwayat percakapan dapat disimpan terpisah di database agar ZEN memahami konteks, serta dikirim ke penyedia AI yang dikonfigurasi untuk menghasilkan jawaban.\\n\\n' +
+        'Data operasional digunakan untuk statistik, keamanan, dan pemeliharaan bot. Akses daftar aktivitas lengkap dibatasi untuk owner yang terverifikasi. Jangan kirim password, OTP, atau token ke bot.');
+    },
+  },
+
   aktivitas: {
     category: 'owner',
     owner: true,
