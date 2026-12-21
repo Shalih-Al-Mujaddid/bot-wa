@@ -373,9 +373,31 @@ module.exports = {
     hidden: true,
     category: 'owner',
     owner: true,
-    desc: 'Informasi ketersediaan isi pesan DM pengguna',
-    async run({ reply }) {
-      return reply('🔒 Isi chat pengguna tidak tersimpan di catatan aktivitas ZEN. Sistem hanya mencatat nomor, nama profil, waktu interaksi, dan jumlah pesan DM/grup. Jadi isi chat lama pengguna nomor tersebut tidak bisa ditampilkan dan ZEN tidak akan mengarang isinya.');
+    desc: 'Lihat riwayat percakapan yang tersimpan untuk pengguna DM berdasarkan nomor urut atau nomor WhatsApp',
+    async run({ args, reply }) {
+      const target = String(args[0] || '').trim();
+      const limit = Math.max(2, Math.min(20, Number(args[1]) || 12));
+      if (!target) return reply('Format: ' + config.prefix + 'detaildm <nomor-urut-atau-nomor-wa> [jumlah pesan]. Contoh: ' + config.prefix + 'detaildm 2');
+      let number = target.replace(/\D/g, '');
+      let displayIndex = null;
+      if (/^\d{1,2}$/.test(target)) {
+        displayIndex = Number(target);
+        const users = db.listDmUsers(100, 0);
+        const selected = users[displayIndex - 1];
+        if (!selected) return reply('Nomor urut ' + displayIndex + ' tidak ada di daftar pengguna DM saat ini.');
+        number = String(selected.number || '');
+      }
+      if (!/^\d{8,15}$/.test(number)) return reply('Nomor pengguna tidak valid. Gunakan nomor urut dari daftar DM atau nomor WhatsApp lengkap.');
+      const history = db.getAiHistoryWithTime(number + '@s.whatsapp.net', limit);
+      if (!history.length) {
+        return reply('Belum ada riwayat percakapan AI yang tersimpan untuk ' + number + '. Catatan aktivitas hanya menyimpan jumlah dan waktu pesan; pesan yang tidak pernah masuk ke riwayat AI tidak bisa dipulihkan.');
+      }
+      const lines = history.map((item) => {
+        const who = item.role === 'user' ? 'Pengguna' : 'ZEN';
+        const content = String(item.content || '').replace(/\s+/g, ' ').trim().slice(0, 900);
+        return '[' + (item.created_at || 'waktu tidak tersedia') + '] ' + who + ': ' + content;
+      });
+      return reply('🗂️ *Riwayat percakapan yang tersimpan*\nPengguna: ' + number + (displayIndex ? ' (nomor urut ' + displayIndex + ')' : '') + '\n\n' + lines.join('\n\n') + '\n\nCatatan: ini hanya pesan yang pernah tersimpan di riwayat AI ZEN, bukan seluruh pesan WhatsApp pengguna.');
     },
   },
 
