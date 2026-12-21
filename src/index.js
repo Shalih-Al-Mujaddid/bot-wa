@@ -361,18 +361,6 @@ async function onMessage(sock, msg) {
     groupChatContext.set(jid, recent);
   }
 
-  // DM owner adalah kanal konfigurasi: instruksi eksplisit disimpan sebagai aturan global.
-  // Pertanyaan dan percakapan biasa tetap diteruskan ke AI, bukan dianggap pengaturan.
-  if (isOwner && !isGroup && text && !text.startsWith(config.prefix) && !/^uy\\s*:/i.test(text)) {
-    const ownerInstruction = /^(?:tolong\\s+)?(?:ubah|ganti|jadikan|atur|setel|tambahkan|tambah|kurangi|naikkan|turunkan|perbaiki|biasakan|ingat(?:lah)?|mulai sekarang|ke depannya|mulai saat ini|jangan|hindari|utamakan|prioritaskan|buat\\s+(?:agar|supaya|jadi)|simpan aturan|terapkan aturan)\\b/i.test(text.trim());
-    const looksLikeQuestion = /^(?:apa|siapa|kenapa|mengapa|bagaimana|gimana|kapan|dimana|di mana|apakah|bisakah|bolehkah|berapa|mana|kok|kenapa)\\b/i.test(text.trim()) || /\\?\\s*$/.test(text.trim());
-    if (ownerInstruction && !looksLikeQuestion) {
-      const rule = text.trim().slice(0, 500);
-      const saved = db.addAiRule(rule);
-      return reply('🧠 siap, instruksi lu gue simpan sebagai aturan global ZEN. aturan aktif: ' + saved.count + '/30. aturan ini berlaku di percakapan berikutnya.');
-    }
-  }
-
   // Masukan khusus owner untuk mengajari perilaku AI: uy: <aturan>
   if (isOwner && /^uy\s*:/i.test(text)) {
     const rule = text.replace(/^uy\s*:/i, '').trim();
@@ -390,6 +378,7 @@ async function onMessage(sock, msg) {
 
   // Pahami maksud pesan dengan model AI, bukan daftar frasa/regex yang kaku.
   // Hanya command yang terdaftar yang boleh dipanggil; hak akses tetap diperiksa di sini.
+  let ownerTemporaryInstruction = '';
   if (!isAiPaused && text && !text.startsWith(config.prefix) && (!isGroup || isReplyToBot || isMentionedBot)) {
     let intent;
     // Pertanyaan waktu saat ini dan uptime dibedakan secara deterministik.
@@ -410,12 +399,28 @@ async function onMessage(sock, msg) {
         db,
         config,
         commandNames: Object.keys(commands).filter((name) => !commands[name].hidden),
+        authority: isOwner && !isGroup ? 'owner' : 'public',
       }));
     } catch (e) {
       if (e && e.code === 'AI_QUEUE_FULL') return reply('⏳ AI sedang ramai. Coba kirim pesan lagi sebentar ya.');
       throw e;
     }
     if (intent && intent.type === 'clarify') return reply(intent.question);
+    if (isOwner && !isGroup && intent && intent.type === 'owner_memory') {
+      const saved = db.upsertOwnerMemory(intent.category, intent.key, intent.value);
+      if (saved.saved) return reply('🧠 oke, gue simpan buat diingat. ' + intent.key + ': ' + intent.value + (saved.updated ? ' (memori diperbarui)' : ''));
+    }
+    if (isOwner && !isGroup && intent && intent.type === 'owner_rule') {
+      const saved = db.addAiRule(intent.rule);
+      return reply('🧠 siap, aturan baru gue simpan dan bakal gue terapkan ke depannya. aturan aktif: ' + saved.count + '/30.');
+    }
+    if (isOwner && !isGroup && intent && intent.type === 'owner_forget') {
+      const removed = db.deleteOwnerMemory(intent.category, intent.key);
+      return reply(removed ? 'oke, memori yang diminta sudah gue hapus dari catatan ZEN.' : 'gue nggak nemu memori itu di catatan.');
+    }
+    if (isOwner && !isGroup && intent && intent.type === 'owner_temporary') {
+      ownerTemporaryInstruction = intent.instruction;
+    }
     if (intent && intent.type === 'command') {
       const name = intent.name;
       const cmd = commands[name];
@@ -469,7 +474,7 @@ async function onMessage(sock, msg) {
     }
     if (!isOwner && rateLimited(sender)) return;
     try {
-      const answer = await aiQueue.run(() => ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? (isMentionedBot ? 'mention' : 'reply') : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [] }));
+      const answer = await aiQueue.run(() => ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? (isMentionedBot ? 'mention' : 'reply') : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [], ownerTemporaryInstruction }));
       return reply(answer);
     } catch (e) {
       // Jika semua provider gagal, jangan kirim pesan error teknis/generik ke chat.

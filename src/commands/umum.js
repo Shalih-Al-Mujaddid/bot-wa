@@ -95,23 +95,36 @@ module.exports = function createUmumCommands(getCommands) {
       category: 'umum',
       owner: false,
       desc: 'Tanggal dan waktu sekarang',
-      async run({ reply }) {
+      async run({ reply, isOwner }) {
+        const memories = isOwner && typeof db.getOwnerMemories === 'function' ? db.getOwnerMemories() : [];
+        const savedTimezone = memories.find((item) => item.category === 'profile' && item.key === 'timezone');
+        const savedLocation = memories.find((item) => item.category === 'profile' && item.key === 'location');
+        const locationZones = {
+          baubau: 'Asia/Makassar', kendari: 'Asia/Makassar', makassar: 'Asia/Makassar',
+          palu: 'Asia/Makassar', manado: 'Asia/Makassar', gorontalo: 'Asia/Makassar',
+          jakarta: 'Asia/Jakarta', bandung: 'Asia/Jakarta', surabaya: 'Asia/Jakarta',
+          yogyakarta: 'Asia/Jakarta', medan: 'Asia/Jakarta', padang: 'Asia/Jakarta',
+          jayapura: 'Asia/Jayapura', ambon: 'Asia/Jayapura', sorong: 'Asia/Jayapura',
+        };
+        const locationKey = String(savedLocation && savedLocation.value || '').trim().toLowerCase();
+        const timezone = (savedTimezone && savedTimezone.value && savedTimezone.value.includes('/') && savedTimezone.value) ||
+          locationZones[locationKey] || config.timezone;
         const now = new Date();
         const tanggal = now.toLocaleDateString('id-ID', {
-          timeZone: config.timezone,
+          timeZone: timezone,
           weekday: 'long',
           day: 'numeric',
           month: 'long',
           year: 'numeric',
         });
         const waktu = now.toLocaleTimeString('id-ID', {
-          timeZone: config.timezone,
+          timeZone: timezone,
           hour: '2-digit',
           minute: '2-digit',
           second: '2-digit',
           hour12: false,
         });
-        return reply(`📅 *Tanggal & Waktu*\nHari/Tgl : ${tanggal}\nJam      : ${waktu} (${config.timezone})`);
+        return reply(`📅 *Tanggal & Waktu*\nHari/Tgl : ${tanggal}\nJam      : ${waktu} (${timezone})`);
       },
     },
   };

@@ -156,6 +156,43 @@ module.exports = {
       return Array.isArray(value) ? value.filter((x) => typeof x === 'string') : [];
     } catch { return []; }
   },
+  // Fakta dan preferensi owner disimpan terpisah dari aturan perilaku lama.
+  // Penyimpanan memakai settings yang sudah ada agar database lama tetap utuh.
+  getOwnerMemories: () => {
+    try {
+      const value = JSON.parse(q.getSet.get('ai_owner_memory')?.value || '[]');
+      return Array.isArray(value) ? value.filter((item) =>
+        item && typeof item.category === 'string' &&
+        typeof item.key === 'string' && typeof item.value === 'string'
+      ).slice(-50) : [];
+    } catch { return []; }
+  },
+  upsertOwnerMemory: (category, key, value) => {
+    const allowed = ['profile', 'preference', 'identity', 'context'];
+    const cleanCategory = String(category || '').trim().toLowerCase();
+    const cleanKey = String(key || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 60);
+    const cleanValue = String(value || '').trim().slice(0, 300);
+    if (!allowed.includes(cleanCategory) || !cleanKey || !cleanValue) return { saved: false, count: module.exports.getOwnerMemories().length };
+    const memories = module.exports.getOwnerMemories();
+    const index = memories.findIndex((item) => item.category === cleanCategory && item.key === cleanKey);
+    const entry = { category: cleanCategory, key: cleanKey, value: cleanValue, updatedAt: new Date().toISOString() };
+    if (index >= 0) memories[index] = entry;
+    else memories.push(entry);
+    while (memories.length > 50) memories.shift();
+    q.setSet.run('ai_owner_memory', JSON.stringify(memories));
+    return { saved: true, updated: index >= 0, count: memories.length };
+  },
+  deleteOwnerMemory: (category, key) => {
+    const memories = module.exports.getOwnerMemories();
+    const cleanCategory = String(category || '').trim().toLowerCase();
+    const cleanKey = String(key || '').trim().toLowerCase();
+    const filtered = memories.filter((item) =>
+      !((!cleanCategory || item.category === cleanCategory) && (!cleanKey || item.key === cleanKey))
+    );
+    if (filtered.length === memories.length) return false;
+    q.setSet.run('ai_owner_memory', JSON.stringify(filtered));
+    return true;
+  },
   addAiRule: (rule) => {
     const rules = module.exports.getAiRules();
     const clean = String(rule || '').trim().slice(0, 500);
