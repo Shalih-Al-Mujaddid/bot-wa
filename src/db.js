@@ -123,6 +123,7 @@ const q = {
       updated_at = datetime('now')`),
   topGameScores: db.prepare('SELECT number, name, points, wins FROM game_points WHERE group_jid = ? ORDER BY points DESC, wins DESC, name COLLATE NOCASE ASC LIMIT ?'),
   getAiHistory: db.prepare('SELECT role, content FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?'),
+  getAiHistoryWithTime: db.prepare('SELECT role, content, created_at FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?'),
   addAiHistory: db.prepare('INSERT INTO ai_history (conversation_key, role, content) VALUES (?, ?, ?)'),
   trimAiHistory: db.prepare('DELETE FROM ai_history WHERE conversation_key = ? AND seq NOT IN (SELECT seq FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?)'),
   setGrp: db.prepare(`INSERT INTO group_settings (jid, antilink, welcome, updated_at)
@@ -169,6 +170,7 @@ module.exports = {
   },
   setSetting: (k, v) => { q.setSet.run(String(k), String(v)); },
   getAiHistory: (key, limit = 12) => q.getAiHistory.all(String(key), Math.max(2, Math.min(30, Number(limit) || 12))).reverse(),
+  getAiHistoryWithTime: (key, limit = 12) => q.getAiHistoryWithTime.all(String(key), Math.max(2, Math.min(30, Number(limit) || 12))).reverse(),
   saveAiExchange: (key, userText, assistantText, limit = 12) => {
     const save = db.transaction(() => {
       q.addAiHistory.run(String(key), 'user', String(userText).slice(0, 4000));
