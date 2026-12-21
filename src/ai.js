@@ -171,6 +171,39 @@ async function requestCompatible(provider, system, history, userText, signal, tr
 async function classifyIntent({ text, config, commandNames = [], jid = '', db = null, authority = 'public', ownerAccess = false }) {
   const providers = getProviders(config);
   if (!providers.length || !String(text || '').trim()) return null;
+  const history = jid && db && typeof db.getAiHistory === 'function'
+    ? db.getAiHistory(jid, 8).map((message) => ({
+      role: message.role === 'model' ? 'assistant' : message.role,
+      content: String(message.content || '').slice(0, 1000),
+    }))
+    : [];
+  const lastAssistant = [...history].reverse().find((message) => message.role === 'assistant');
+  const lastAssistantText = String(lastAssistant && lastAssistant.content || '').toLowerCase();
+
+  // Resolve short follow-ups against the most recent owner-only data response.
+  // Command outputs are stored in the same conversation history as normal AI replies.
+  if (ownerAccess && lastAssistantText) {
+    const shortFollowUp = /^(sebutkan semuanya|sebutin semuanya|semuanya|semua|siapa aja|siapa saja|orangnya siapa|nama namanya|nama-namanya|hanya satu|cuma satu|satu doang|bener|benar|kok|terus|lanjut|yang tadi|maksudnya)$/i
+      .test(String(text || '').toLowerCase().replace(/[?!.,]+$/g, '').trim());
+    const asksForNames = /\b(spa|sapa|siapa|nama|sebutkan|sebutin|daftar|list|semua|semuanya|orangnya|orngnya)\b/i.test(text);
+    const asksForCount = /\b(berapa|brp|brpa|jumlah|total|hanya|cuma|doang|satu)\\b/i.test(text);
+    if (/pengguna yang pernah chat pribadi|pernah chat pribadi/.test(lastAssistantText) &&
+        (shortFollowUp || asksForNames || asksForCount) && commandNames.includes(asksForNames ? 'pernahchat' : 'aktivitas')) {
+      return { type: 'command', name: asksForNames ? 'pernahchat' : 'aktivitas', args: [] };
+    }
+    if (/statistik aktivitas zen/.test(lastAssistantText) &&
+        (shortFollowUp || asksForNames || asksForCount) &&
+        commandNames.includes(asksForNames && !asksForCount ? 'pernahchat' : 'aktivitas')) {
+      return { type: 'command', name: asksForNames && !asksForCount ? 'pernahchat' : 'aktivitas', args: [] };
+    }
+    if (/daftar grup zen/.test(lastAssistantText) && shortFollowUp && commandNames.includes('daftargrup')) {
+      return { type: 'command', name: 'daftargrup', args: [] };
+    }
+    if (/saat ini zen terdaftar di/.test(lastAssistantText) && shortFollowUp && commandNames.includes('jumlahgrup')) {
+      return { type: 'command', name: 'jumlahgrup', args: [] };
+    }
+  }
+
   // Route common owner read-only requests deterministically before the LLM classifier.
   // These are data lookups, not state-changing actions, and remain protected by cmd.owner in index.js.
   if (ownerAccess) {
@@ -244,12 +277,6 @@ async function classifyIntent({ text, config, commandNames = [], jid = '', db = 
       : ''
   ].join('\n');
   const provider = providers[0];
-  const history = jid && db && typeof db.getAiHistory === 'function'
-    ? db.getAiHistory(jid, 8).map((message) => ({
-      role: message.role === 'model' ? 'assistant' : message.role,
-      content: String(message.content || '').slice(0, 1000),
-    }))
-    : [];
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
   try {
