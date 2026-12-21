@@ -175,26 +175,26 @@ async function classifyIntent({ text, config, commandNames = [], jid = '', db = 
   // These are data lookups, not state-changing actions, and remain protected by cmd.owner in index.js.
   if (ownerAccess) {
     const normalized = String(text || '').toLowerCase()
-      .normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')
-      .replace(/[^a-z0-9\\s]/g, ' ').replace(/\\s+/g, ' ').trim();
+      .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
     const has = (pattern) => pattern.test(normalized);
-    const wantsGroupNames = has(/\\b(list|daftar|sebutkan|tampilkan|lihat|kasih|minta)\\b/) &&
-      has(/\\b(grup|group)\\b/) &&
-      has(/\\b(nama|list|daftar|apa aja|apa saja|semua)\\b/);
-    const asksGroupNames = has(/\\b(nama grup|grup apa saja|grup apa aja|grup yang diikuti|grup yg diikuti|grup bot)\\b/);
+    const wantsGroupNames = has(/\b(list|daftar|sebutkan|tampilkan|lihat|kasih|minta)\b/) &&
+      has(/\b(grup|group)\b/) &&
+      has(/\b(nama|list|daftar|apa aja|apa saja|semua)\b/);
+    const asksGroupNames = has(/\b(nama grup|grup apa saja|grup apa aja|grup yang diikuti|grup yg diikuti|grup bot)\b/);
     if ((wantsGroupNames || asksGroupNames) && commandNames.includes('daftargrup')) {
       return { type: 'command', name: 'daftargrup', args: [] };
     }
-    if (has(/\\b(berapa|jumlah|total)\\b/) && has(/\\b(grup|group)\\b/) && commandNames.includes('jumlahgrup')) {
+    if (has(/\b(berapa|jumlah|total)\b/) && has(/\b(grup|group)\b/) && commandNames.includes('jumlahgrup')) {
       return { type: 'command', name: 'jumlahgrup', args: [] };
     }
-    if (has(/\\b(status|kondisi)\\b/) && has(/\\b(bot|zen)\\b/) && commandNames.includes('statuszen')) {
+    if (has(/\b(status|kondisi)\b/) && has(/\b(bot|zen)\b/) && commandNames.includes('statuszen')) {
       return { type: 'command', name: 'statuszen', args: [] };
     }
-    if (has(/\\b(aktivitas|statistik)\\b/) && commandNames.includes('aktivitas')) {
+    if (has(/\b(aktivitas|statistik)\b/) && commandNames.includes('aktivitas')) {
       return { type: 'command', name: 'aktivitas', args: [] };
     }
-    if (has(/\\b(siapa|daftar|list)\\b/) && has(/\\b(pernah chat|dm|chat pribadi)\\b/) && commandNames.includes('pernahchat')) {
+    if (has(/\b(siapa|daftar|list)\b/) && has(/\b(pernah chat|dm|chat pribadi)\b/) && commandNames.includes('pernahchat')) {
       return { type: 'command', name: 'pernahchat', args: [] };
     }
   }
