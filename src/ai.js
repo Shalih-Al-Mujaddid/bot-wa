@@ -197,7 +197,10 @@ async function classifyIntent({ text, config, commandNames = [], jid = '', db = 
     const referencesNumberedUser = /\b(nomor|no|ke)\s*(\d+|satu|dua|tiga|empat|lima)\b/i.test(followUpText);
 
     if (asksForMessageContent && referencesNumberedUser && commandNames.includes('detaildm')) {
-      return { type: 'command', name: 'detaildm', args: [] };
+      const match = followUpText.match(/\b(?:nomor|no|ke)\s*(\d+|satu|dua|tiga|empat|lima)\b/i);
+      const words = { satu: '1', dua: '2', tiga: '3', empat: '4', lima: '5' };
+      const target = match ? (words[match[1].toLowerCase()] || match[1]) : '';
+      return { type: 'command', name: 'detaildm', args: target ? [target] : [] };
     }
     const followUpCommand = asksForCount ? 'jumlahdm' : asksForNames ? 'pernahchat' : shortFollowUp ? 'jumlahdm' : null;
 
