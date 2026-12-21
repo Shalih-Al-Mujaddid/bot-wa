@@ -467,7 +467,8 @@ async function onMessage(sock, msg) {
           if (isParticipantAdmin(meta.participants, msg.key.participant, sender)) authority = 'admin';
         } catch (e) { log.warn('Gagal menentukan peran admin untuk AI:', e && e.message); }
       }
-      if (!isReplyToBot) return;
+      // Pesan grup boleh memicu AI lewat mention langsung ATAU reply ke pesan ZEN.
+      if (!isReplyToBot && !isMentionedBot) return;
     } else {
       // Chat pribadi: balas pesan masuk dari siapa pun, termasuk owner.
       // Pesan dari akun bot sendiri sudah dihentikan di awal handler.
