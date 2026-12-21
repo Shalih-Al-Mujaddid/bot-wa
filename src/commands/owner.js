@@ -138,7 +138,7 @@ module.exports = {
         return reply(`Format: ${config.prefix}addpoint [@member] jumlah\nContoh: ${config.prefix}addpoint 200 atau ${config.prefix}addpoint @member 100`);
       }
       const targets = getTargetJids(msg, args.slice(0, -1), groupMeta && groupMeta.participants || []);
-      if (targets.length > 1) return reply(`Tag atau reply maksimal satu member.\\nFormat: ${config.prefix}addpoint [@member] jumlah`);
+      if (targets.length > 1) return reply(`Tag atau reply maksimal satu member.\nFormat: ${config.prefix}addpoint [@member] jumlah`);
 
       let number = sender; // sender sudah berupa nomor, bukan JID
       if (targets.length === 1) {
@@ -337,10 +337,10 @@ module.exports = {
     desc: 'Statistik aktivitas pengguna bot',
     async run({ reply }) {
       const stats = db.getUserActivityStats() || {};
-      return reply('📊 *Statistik Aktivitas ZEN*\\n\\n' +
-        'Pengguna unik tercatat: *' + (stats.total || 0) + '*\\n' +
-        'Pernah chat pribadi: *' + (stats.dm_users || 0) + '*\\n' +
-        'Pernah berinteraksi di grup: *' + (stats.group_users || 0) + '*\\n\\n' +
+      return reply('📊 *Statistik Aktivitas ZEN*\n\n' +
+        'Pengguna unik tercatat: *' + (stats.total || 0) + '*\n' +
+        'Pernah chat pribadi: *' + (stats.dm_users || 0) + '*\n' +
+        'Pernah berinteraksi di grup: *' + (stats.group_users || 0) + '*\n\n' +
         'Catatan: statistik mulai dihitung sejak fitur pencatatan aktivitas aktif. Pesan lama tidak dihitung mundur.');
     },
   },
@@ -358,11 +358,11 @@ module.exports = {
       if (!total) return reply('📭 Belum ada aktivitas chat pribadi yang tercatat sejak fitur ini diaktifkan.');
       if (!rows.length) return reply('Halaman tersebut kosong. Total halaman: ' + Math.ceil(total / pageSize));
       const lines = rows.map((r, i) =>
-        `${(page - 1) * pageSize + i + 1}. *${r.push_name || 'Tanpa nama'}* — ${r.number}\\n   Pesan DM: ${r.dm_message_count} · Terakhir: ${formatTime(r.last_seen, config.timezone)}`
+        `${(page - 1) * pageSize + i + 1}. *${r.push_name || 'Tanpa nama'}* — ${r.number}\n   Pesan DM: ${r.dm_message_count} · Terakhir: ${formatTime(r.last_seen, config.timezone)}`
       );
       const pages = Math.ceil(total / pageSize);
-      return reply('👥 *Pengguna yang pernah chat pribadi*\\nHalaman ' + page + '/' + pages + ' · Total ' + total + '\\n\\n' + lines.join('\\n\\n') +
-        (page < pages ? '\\n\\nHalaman berikutnya: ' + config.prefix + 'pernahchat ' + (page + 1) : ''));
+      return reply('👥 *Pengguna yang pernah chat pribadi*\nHalaman ' + page + '/' + pages + ' · Total ' + total + '\n\n' + lines.join('\n\n') +
+        (page < pages ? '\n\nHalaman berikutnya: ' + config.prefix + 'pernahchat ' + (page + 1) : ''));
     },
   },
 
@@ -394,8 +394,8 @@ module.exports = {
         const lines = rows.slice(0, 50).map((g, i) =>
           `${i + 1}. ${String(g.subject || 'Grup tanpa nama').slice(0, 80)} · ${Array.isArray(g.participants) ? g.participants.length : '?'} anggota`
         );
-        return reply('📚 *Daftar grup ZEN* (' + rows.length + ')\\n\\n' + lines.join('\\n') +
-          (rows.length > 50 ? '\\n\\nMenampilkan 50 grup pertama.' : ''));
+        return reply('📚 *Daftar grup ZEN* (' + rows.length + ')\n\n' + lines.join('\n') +
+          (rows.length > 50 ? '\n\nMenampilkan 50 grup pertama.' : ''));
       } catch {
         return reply('⚠️ Gagal mengambil daftar grup dari WhatsApp. Data tidak akan ditebak.');
       }
@@ -416,9 +416,9 @@ module.exports = {
       try {
         if (typeof sock.groupFetchAllParticipating === 'function') groupCount = Object.keys(await sock.groupFetchAllParticipating() || {}).length;
       } catch {}
-      return reply('🖥️ *Status Operasional ZEN*\\n\\nKoneksi akun: ' + (connected ? 'terhubung' : 'belum terverifikasi') +
-        '\\nUptime proses: ' + days + ' hari ' + hours + ' jam ' + minutes + ' menit' +
-        '\\nJumlah grup: ' + groupCount);
+      return reply('🖥️ *Status Operasional ZEN*\n\nKoneksi akun: ' + (connected ? 'terhubung' : 'belum terverifikasi') +
+        '\nUptime proses: ' + days + ' hari ' + hours + ' jam ' + minutes + ' menit' +
+        '\nJumlah grup: ' + groupCount);
     },
   },
 };
