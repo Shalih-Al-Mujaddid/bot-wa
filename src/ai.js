@@ -196,8 +196,7 @@ async function classifyIntent({ text, config, commandNames = [], jid = '', db = 
     const asksForMessageContent = /\b(apa|gimana|bagaimana)\b.*\b(isi|pesan|chat|percakapan)\b|\bisi\s+(?:chat|pesan)\b/i.test(followUpText);
     const referencesNumberedUser = /\b(nomor|no|ke)\s*(\d+|satu|dua|tiga|empat|lima)\b/i.test(followUpText);
 
-    if (/pengguna yang pernah chat pribadi|pernah chat pribadi/.test(lastAssistantText) &&
-        asksForMessageContent && referencesNumberedUser && commandNames.includes('detaildm')) {
+    if (asksForMessageContent && referencesNumberedUser && commandNames.includes('detaildm')) {
       return { type: 'command', name: 'detaildm', args: [] };
     }
     const followUpCommand = asksForCount ? 'jumlahdm' : asksForNames ? 'pernahchat' : shortFollowUp ? 'jumlahdm' : null;
