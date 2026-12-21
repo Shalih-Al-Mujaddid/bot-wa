@@ -479,7 +479,13 @@ async function onMessage(sock, msg) {
     }
     if (!isOwner && rateLimited(sender)) return;
     try {
-      const answer = await aiQueue.run(() => ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? (isMentionedBot ? 'mention' : 'reply') : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [], ownerTemporaryInstruction }));
+      const commandKnowledge = Object.entries(commands)
+        .filter(([name, cmd]) => !cmd.hidden && (isOwner || !cmd.owner))
+        .map(([name, cmd]) => {
+          const description = typeof cmd.desc === 'function' ? cmd.desc(config.prefix) : cmd.desc;
+          return config.prefix + name + ': ' + String(description || cmd.category || 'perintah bot');
+        }).join('\\n');
+      const answer = await aiQueue.run(() => ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? (isMentionedBot ? 'mention' : 'reply') : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [], ownerTemporaryInstruction, commandKnowledge }));
       return reply(answer);
     } catch (e) {
       // Jika semua provider gagal, jangan kirim pesan error teknis/generik ke chat.
