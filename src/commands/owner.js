@@ -329,7 +329,7 @@ module.exports = {
       }
       return reply(`✅ Broadcast selesai.\nTerkirim: ${sent}\nGagal: ${failed}`);
     },
-  },,
+  },
 
   aktivitas: {
     category: 'owner',
