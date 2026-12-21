@@ -454,7 +454,7 @@ async function onMessage(sock, msg) {
         log.info('NATURAL INTENT ' + sender + ' -> ' + config.prefix + name);
         // Simpan pasangan pesan + jawaban untuk command data read-only owner DM,
         // agar follow-up seperti "sebutkan semuanya" tetap punya konteks.
-        const contextualCommands = new Set(['aktivitas', 'pernahchat', 'daftargrup', 'jumlahgrup', 'statuszen']);
+        const contextualCommands = new Set(['aktivitas', 'pernahchat', 'jumlahdm', 'detaildm', 'daftargrup', 'jumlahgrup', 'statuszen']);
         let commandReplyText = '';
         const contextualReply = async (message, ...replyArgs) => {
           if (typeof message === 'string') commandReplyText = message;
