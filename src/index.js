@@ -402,8 +402,9 @@ async function onMessage(sock, msg) {
         jid: isGroup ? `${jid}:${sender}` : jid,
         db,
         config,
-        commandNames: Object.keys(commands).filter((name) => !commands[name].hidden),
+        commandNames: Object.keys(commands).filter((name) => !commands[name].hidden || (isOwner && commands[name].owner)),
         authority: isOwner && !isGroup ? 'owner' : 'public',
+        ownerAccess: isOwner,
       }));
     } catch (e) {
       if (e && e.code === 'AI_QUEUE_FULL') return reply('⏳ AI sedang ramai. Coba kirim pesan lagi sebentar ya.');
@@ -480,7 +481,7 @@ async function onMessage(sock, msg) {
     if (!isOwner && rateLimited(sender)) return;
     try {
       const commandKnowledge = Object.entries(commands)
-        .filter(([name, cmd]) => !cmd.hidden && (isOwner || !cmd.owner))
+        .filter(([name, cmd]) => (!cmd.hidden || (isOwner && cmd.owner)) && (isOwner || !cmd.owner))
         .map(([name, cmd]) => {
           const description = typeof cmd.desc === 'function' ? cmd.desc(config.prefix) : cmd.desc;
           return config.prefix + name + ': ' + String(description || cmd.category || 'perintah bot');
