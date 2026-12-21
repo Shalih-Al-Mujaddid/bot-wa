@@ -191,7 +191,11 @@ async function classifyIntent({ text, config, commandNames = [], jid = '', db = 
     if (has(/\b(status|kondisi)\b/) && has(/\b(bot|zen)\b/) && commandNames.includes('statuszen')) {
       return { type: 'command', name: 'statuszen', args: [] };
     }
-    if (has(/\b(aktivitas|statistik)\b/) && commandNames.includes('aktivitas')) {
+    const asksDmCount = has(/\b(berapa|brpa|brp|jumlah|total)\b/) &&
+      has(/\b(orang|pengguna|user)\b/) &&
+      has(/\b(chat|ngechat|hubungi|dm)\b/) &&
+      has(/\b(pribadi|personal|dm|inbox)\b/);
+    if ((has(/\b(aktivitas|statistik)\b/) || asksDmCount) && commandNames.includes('aktivitas')) {
       return { type: 'command', name: 'aktivitas', args: [] };
     }
     if (has(/\b(siapa|daftar|list)\b/) && has(/\b(pernah chat|dm|chat pribadi)\b/) && commandNames.includes('pernahchat')) {
