@@ -180,21 +180,27 @@ async function classifyIntent({ text, config, commandNames = [], jid = '', db = 
   const lastAssistant = [...history].reverse().find((message) => message.role === 'assistant');
   const lastAssistantText = String(lastAssistant && lastAssistant.content || '').toLowerCase();
 
-  // Resolve short follow-ups against the most recent owner-only data response.
-  // Command outputs are stored in the same conversation history as normal AI replies.
+  // Jika owner menempel/forward jawaban ZEN lalu bertanya di baris terakhir,
+  // klasifikasikan pertanyaan terbaru saja. Teks daftar yang dikutip bukan intent baru.
+  const followUpLines = String(text || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const followUpText = (followUpLines[followUpLines.length - 1] || String(text || '')).toLowerCase()
+    .replace(/[?!.,]+$/g, '').trim();
+
+  // Hitung/jumlah selalu lebih diprioritaskan daripada permintaan daftar/nama.
   if (ownerAccess && lastAssistantText) {
     const shortFollowUp = /^(sebutkan semuanya|sebutin semuanya|semuanya|semua|siapa aja|siapa saja|orangnya siapa|nama namanya|nama-namanya|hanya satu|cuma satu|satu doang|bener|benar|kok|terus|lanjut|yang tadi|maksudnya)$/i
-      .test(String(text || '').toLowerCase().replace(/[?!.,]+$/g, '').trim());
-    const asksForNames = /\b(spa|sapa|siapa|nama|sebutkan|sebutin|daftar|list|semua|semuanya|orangnya|orngnya)\b/i.test(text);
-    const asksForCount = /\b(berapa|brp|brpa|jumlah|total|hanya|cuma|doang|satu|orang)\b|\b\d+\b/i.test(text);
+      .test(followUpText);
+    const asksForNames = /\b(siapa|nama|sebutkan|sebutin|daftar|list|semua|semuanya|orangnya|orngnya)\b/i.test(followUpText);
+    const asksForCount = /\b(berapa|brp|brpa|jumlah|total|hanya|cuma|doang|satu|orang|lain|lainnya)\b|\b\d+\b/i.test(followUpText);
+    const followUpCommand = asksForCount ? 'aktivitas' : asksForNames ? 'pernahchat' : shortFollowUp ? 'aktivitas' : null;
+
     if (/pengguna yang pernah chat pribadi|pernah chat pribadi/.test(lastAssistantText) &&
-        (shortFollowUp || asksForNames || asksForCount) && commandNames.includes(asksForNames && !asksForCount ? 'pernahchat' : 'aktivitas')) {
-      return { type: 'command', name: asksForNames ? 'pernahchat' : 'aktivitas', args: [] };
+        followUpCommand && commandNames.includes(followUpCommand)) {
+      return { type: 'command', name: followUpCommand, args: [] };
     }
     if (/statistik aktivitas zen/.test(lastAssistantText) &&
-        (shortFollowUp || asksForNames || asksForCount) &&
-        commandNames.includes(asksForNames && !asksForCount ? 'pernahchat' : 'aktivitas')) {
-      return { type: 'command', name: asksForNames && !asksForCount ? 'pernahchat' : 'aktivitas', args: [] };
+        followUpCommand && commandNames.includes(followUpCommand)) {
+      return { type: 'command', name: followUpCommand, args: [] };
     }
     if (/daftar grup zen/.test(lastAssistantText) && shortFollowUp && commandNames.includes('daftargrup')) {
       return { type: 'command', name: 'daftargrup', args: [] };
