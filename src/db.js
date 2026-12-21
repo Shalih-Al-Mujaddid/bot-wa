@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS group_settings (
   antilink   INTEGER NOT NULL DEFAULT 0,
   welcome    INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-,
+);
 CREATE TABLE IF NOT EXISTS user_activity (
   number TEXT PRIMARY KEY,
   push_name TEXT NOT NULL DEFAULT '',
