@@ -142,8 +142,8 @@ const q = {
 module.exports = {
   raw: db,
   recordUserActivity: (number, pushName, isGroup) => {
-    const cleanNumber = String(number || '').replace(/\\D/g, '');
-    if (!/^\\d{8,15}$/.test(cleanNumber)) return false;
+    const cleanNumber = String(number || '').replace(/\D/g, '');
+    if (!/^\d{8,15}$/.test(cleanNumber)) return false;
     q.recordActivity.run(cleanNumber, String(pushName || '').slice(0, 80), isGroup ? 0 : 1, isGroup ? 1 : 0);
     return true;
   },
