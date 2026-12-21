@@ -95,6 +95,10 @@ async function onMessage(sock, msg) {
     if (mappedOwner && config.owners.includes(mappedOwner)) sender = mappedOwner;
   }
   if (!sender) { log.warn('Pengirim tidak dapat diverifikasi -> ditolak'); return; }
+  // Catat aktivitas tanpa menyimpan isi pesan: nomor, nama profil, waktu, dan hitungan DM/grup.
+  // Data ini dipakai untuk statistik owner; isi percakapan tetap berada di ai_history terpisah.
+  try { db.recordUserActivity(sender, msg.pushName || '', isGroup); }
+  catch (e) { log.warn('Gagal mencatat aktivitas pengguna:', e && e.message); }
   const isOwner = config.owners.includes(sender);
   const isWhitelisted = config.publicAccess || isOwner || db.hasAccess(sender);
   // Mode diam AI disimpan per grup; command bot biasa tetap diproses.
@@ -398,8 +402,9 @@ async function onMessage(sock, msg) {
         jid: isGroup ? `${jid}:${sender}` : jid,
         db,
         config,
-        commandNames: Object.keys(commands).filter((name) => !commands[name].hidden),
+        commandNames: Object.keys(commands).filter((name) => !commands[name].hidden || (isOwner && commands[name].owner)),
         authority: isOwner && !isGroup ? 'owner' : 'public',
+        ownerAccess: isOwner,
       }));
     } catch (e) {
       if (e && e.code === 'AI_QUEUE_FULL') return reply('⏳ AI sedang ramai. Coba kirim pesan lagi sebentar ya.');
@@ -475,7 +480,13 @@ async function onMessage(sock, msg) {
     }
     if (!isOwner && rateLimited(sender)) return;
     try {
-      const answer = await aiQueue.run(() => ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? (isMentionedBot ? 'mention' : 'reply') : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [], ownerTemporaryInstruction }));
+      const commandKnowledge = Object.entries(commands)
+        .filter(([name, cmd]) => (!cmd.hidden || (isOwner && cmd.owner)) && (isOwner || !cmd.owner))
+        .map(([name, cmd]) => {
+          const description = typeof cmd.desc === 'function' ? cmd.desc(config.prefix) : cmd.desc;
+          return config.prefix + name + ': ' + String(description || cmd.category || 'perintah bot');
+        }).join('\n');
+      const answer = await aiQueue.run(() => ai.ask({ text, jid: isGroup ? `${jid}:${sender}` : jid, config, db, authority, trigger: isGroup ? (isMentionedBot ? 'mention' : 'reply') : 'dm', groupContext: isGroup ? (groupChatContext.get(jid) || []) : [], ownerTemporaryInstruction, commandKnowledge }));
       return reply(answer);
     } catch (e) {
       // Jika semua provider gagal, jangan kirim pesan error teknis/generik ke chat.
