@@ -185,8 +185,8 @@ async function classifyIntent({ text, config, commandNames = [], jid = '', db = 
   if (ownerAccess && lastAssistantText) {
     const shortFollowUp = /^(sebutkan semuanya|sebutin semuanya|semuanya|semua|siapa aja|siapa saja|orangnya siapa|nama namanya|nama-namanya|hanya satu|cuma satu|satu doang|bener|benar|kok|terus|lanjut|yang tadi|maksudnya)$/i
       .test(String(text || '').toLowerCase().replace(/[?!.,]+$/g, '').trim());
-    const asksForNames = /\\b(siapa|nama|sebutkan|sebutin|daftar|list|semua|semuanya)\\b/i.test(text);
-    const asksForCount = /\\b(berapa|brp|brpa|jumlah|total|hanya|cuma|doang|satu)\\b/i.test(text);
+    const asksForNames = /\b(siapa|nama|sebutkan|sebutin|daftar|list|semua|semuanya)\\b/i.test(text);
+    const asksForCount = /\b(berapa|brp|brpa|jumlah|total|hanya|cuma|doang|satu)\\b/i.test(text);
     if (/pengguna yang pernah chat pribadi|pernah chat pribadi/.test(lastAssistantText) &&
         (shortFollowUp || asksForNames || asksForCount) && commandNames.includes(asksForNames ? 'pernahchat' : 'aktivitas')) {
       return { type: 'command', name: asksForNames ? 'pernahchat' : 'aktivitas', args: [] };
