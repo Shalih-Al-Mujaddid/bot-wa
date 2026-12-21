@@ -329,5 +329,96 @@ module.exports = {
       }
       return reply(`✅ Broadcast selesai.\nTerkirim: ${sent}\nGagal: ${failed}`);
     },
+  },,
+
+  aktivitas: {
+    category: 'owner',
+    owner: true,
+    desc: 'Statistik aktivitas pengguna bot',
+    async run({ reply }) {
+      const stats = db.getUserActivityStats() || {};
+      return reply('📊 *Statistik Aktivitas ZEN*\\n\\n' +
+        'Pengguna unik tercatat: *' + (stats.total || 0) + '*\\n' +
+        'Pernah chat pribadi: *' + (stats.dm_users || 0) + '*\\n' +
+        'Pernah berinteraksi di grup: *' + (stats.group_users || 0) + '*\\n\\n' +
+        'Catatan: statistik mulai dihitung sejak fitur pencatatan aktivitas aktif. Pesan lama tidak dihitung mundur.');
+    },
+  },
+
+  pernahchat: {
+    category: 'owner',
+    owner: true,
+    desc: (p) => `Daftar pengguna yang pernah chat pribadi → ${p}pernahchat [halaman]`,
+    async run({ args, reply }) {
+      const pageSize = 20;
+      const page = Math.max(1, Math.min(10000, parseInt(args[0], 10) || 1));
+      const rows = db.listDmUsers(pageSize, (page - 1) * pageSize);
+      const stats = db.getUserActivityStats() || {};
+      const total = Number(stats.dm_users) || 0;
+      if (!total) return reply('📭 Belum ada aktivitas chat pribadi yang tercatat sejak fitur ini diaktifkan.');
+      if (!rows.length) return reply('Halaman tersebut kosong. Total halaman: ' + Math.ceil(total / pageSize));
+      const lines = rows.map((r, i) =>
+        `${(page - 1) * pageSize + i + 1}. *${r.push_name || 'Tanpa nama'}* — ${r.number}\\n   Pesan DM: ${r.dm_message_count} · Terakhir: ${formatTime(r.last_seen, config.timezone)}`
+      );
+      const pages = Math.ceil(total / pageSize);
+      return reply('👥 *Pengguna yang pernah chat pribadi*\\nHalaman ' + page + '/' + pages + ' · Total ' + total + '\\n\\n' + lines.join('\\n\\n') +
+        (page < pages ? '\\n\\nHalaman berikutnya: ' + config.prefix + 'pernahchat ' + (page + 1) : ''));
+    },
+  },
+
+  jumlahgrup: {
+    category: 'owner',
+    owner: true,
+    desc: 'Hitung jumlah grup WhatsApp yang sedang diikuti bot',
+    async run({ sock, reply }) {
+      if (typeof sock.groupFetchAllParticipating !== 'function') return reply('⚠️ Fitur pembacaan daftar grup tidak tersedia pada koneksi ini.');
+      try {
+        const groups = await sock.groupFetchAllParticipating();
+        return reply('👥 Saat ini ZEN terdaftar di *' + Object.keys(groups || {}).length + ' grup WhatsApp*.');
+      } catch {
+        return reply('⚠️ ZEN belum bisa mengambil daftar grup dari WhatsApp. Data tidak akan ditebak.');
+      }
+    },
+  },
+
+  daftargrup: {
+    category: 'owner',
+    owner: true,
+    desc: 'Lihat daftar grup WhatsApp yang sedang diikuti bot',
+    async run({ sock, reply }) {
+      if (typeof sock.groupFetchAllParticipating !== 'function') return reply('⚠️ Fitur pembacaan daftar grup tidak tersedia pada koneksi ini.');
+      try {
+        const groups = await sock.groupFetchAllParticipating();
+        const rows = Object.values(groups || {});
+        if (!rows.length) return reply('ZEN belum tergabung dalam grup WhatsApp mana pun.');
+        const lines = rows.slice(0, 50).map((g, i) =>
+          `${i + 1}. ${String(g.subject || 'Grup tanpa nama').slice(0, 80)} · ${Array.isArray(g.participants) ? g.participants.length : '?'} anggota`
+        );
+        return reply('📚 *Daftar grup ZEN* (' + rows.length + ')\\n\\n' + lines.join('\\n') +
+          (rows.length > 50 ? '\\n\\nMenampilkan 50 grup pertama.' : ''));
+      } catch {
+        return reply('⚠️ Gagal mengambil daftar grup dari WhatsApp. Data tidak akan ditebak.');
+      }
+    },
+  },
+
+  statuszen: {
+    category: 'owner',
+    owner: true,
+    desc: 'Lihat status operasional ZEN',
+    async run({ sock, reply }) {
+      const uptime = Math.floor(process.uptime());
+      const days = Math.floor(uptime / 86400);
+      const hours = Math.floor((uptime % 86400) / 3600);
+      const minutes = Math.floor((uptime % 3600) / 60);
+      const connected = Boolean(sock.user && sock.user.id);
+      let groupCount = 'tidak tersedia';
+      try {
+        if (typeof sock.groupFetchAllParticipating === 'function') groupCount = Object.keys(await sock.groupFetchAllParticipating() || {}).length;
+      } catch {}
+      return reply('🖥️ *Status Operasional ZEN*\\n\\nKoneksi akun: ' + (connected ? 'terhubung' : 'belum terverifikasi') +
+        '\\nUptime proses: ' + days + ' hari ' + hours + ' jam ' + minutes + ' menit' +
+        '\\nJumlah grup: ' + groupCount);
+    },
   },
 };
