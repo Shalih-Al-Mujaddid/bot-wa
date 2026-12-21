@@ -343,6 +343,7 @@ module.exports = {
   },
 
   aktivitas: {
+    hidden: true,
     category: 'owner',
     owner: true,
     desc: 'Statistik aktivitas pengguna bot',
@@ -357,6 +358,7 @@ module.exports = {
   },
 
   pernahchat: {
+    hidden: true,
     category: 'owner',
     owner: true,
     desc: (p) => `Daftar pengguna yang pernah chat pribadi → ${p}pernahchat [halaman]`,
@@ -378,6 +380,7 @@ module.exports = {
   },
 
   jumlahgrup: {
+    hidden: true,
     category: 'owner',
     owner: true,
     desc: 'Hitung jumlah grup WhatsApp yang sedang diikuti bot',
@@ -393,6 +396,7 @@ module.exports = {
   },
 
   daftargrup: {
+    hidden: true,
     category: 'owner',
     owner: true,
     desc: 'Lihat daftar grup WhatsApp yang sedang diikuti bot',
@@ -414,6 +418,7 @@ module.exports = {
   },
 
   statuszen: {
+    hidden: true,
     category: 'owner',
     owner: true,
     desc: 'Lihat status operasional ZEN',
