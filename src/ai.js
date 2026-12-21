@@ -260,7 +260,7 @@ async function classifyIntent({ text, config, commandNames = [], jid = '', db = 
   }
 }
 
-async function ask({ text, jid, config, db, authority = 'public', groupContext = [], trigger = 'reply', ownerTemporaryInstruction = '' }) {
+async function ask({ text, jid, config, db, authority = 'public', groupContext = [], trigger = 'reply', ownerTemporaryInstruction = '', commandKnowledge = '' }) {
   const configuredProviders = getProviders(config);
   if (!configuredProviders.length) throw new Error('Belum ada API key AI yang diatur');
   const providers = availableProviders(configuredProviders);
@@ -291,6 +291,7 @@ async function ask({ text, jid, config, db, authority = 'public', groupContext =
     'FORMAT PESAN: secara default jawab dalam SATU PARAGRAF saja seperti chat WhatsApp biasa. Jangan menekan Enter setelah setiap kalimat dan jangan membuat banyak baris kosong. Gunakan baris baru hanya jika benar-benar perlu memisahkan langkah atau daftar yang memang diminta. Untuk pertanyaan santai, cukup 1-3 kalimat dalam satu paragraf. Jika menjelaskan sesuatu, tetap rapat dan ringkas; jangan memecah satu gagasan menjadi banyak baris. Jawab dalam bahasa yang sama dengan pengguna, utamakan bahasa Indonesia yang santai, jelas, dan tidak bertele-tele.',
     'HIERARKI KEWENANGAN: owner > admin grup > member/publik. Owner dapat meminta tindakan moderasi grup terbatas melalui .ai (mute, unmute, kick); kode bot hanya menjalankan tindakan yang dikenali, memverifikasi target, status admin, dan kewenangan. Admin dan member tidak dapat menjalankan tindakan tersebut atau mengubah aturan inti. Jangan mengaku telah melakukan tindakan yang tidak dikonfirmasi oleh bot.',
     roleGuide,
+    commandKnowledge ? 'DAFTAR KEMAMPUAN DAN PERINTAH BOT YANG BENAR-BENAR TERPASANG (gunakan sebagai sumber fakta; jangan mengarang fitur):\\n' + String(commandKnowledge).slice(0, 9000) : '',
     authority === 'owner'
       ? 'PESAN INI BERASAL DARI OWNER. ATURAN INI MENGALAHKAN KARAKTER SAMA SEKALI: balas dengan hormat, patuh, rendah hati, dan tidak tengil. DILARANG adu bacot, roasting, menyindir, menantang, atau membalas ejekan owner. Jika owner membalas pesan ZEN, itu bukan izin untuk melawan. Jangan meneruskan mode roasting member kepada owner. Ikuti instruksi owner dengan sopan. PREFERENSI WAJIB OWNER: jangan gunakan emoji 😹 (kucing tertawa) saat membalas owner, baik di DM maupun grup. Jangan menyisipkannya dalam kondisi apa pun.'
       : '',
