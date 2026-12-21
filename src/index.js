@@ -95,6 +95,10 @@ async function onMessage(sock, msg) {
     if (mappedOwner && config.owners.includes(mappedOwner)) sender = mappedOwner;
   }
   if (!sender) { log.warn('Pengirim tidak dapat diverifikasi -> ditolak'); return; }
+  // Catat aktivitas tanpa menyimpan isi pesan: nomor, nama profil, waktu, dan hitungan DM/grup.
+  // Data ini dipakai untuk statistik owner; isi percakapan tetap berada di ai_history terpisah.
+  try { db.recordUserActivity(sender, msg.pushName || '', isGroup); }
+  catch (e) { log.warn('Gagal mencatat aktivitas pengguna:', e && e.message); }
   const isOwner = config.owners.includes(sender);
   const isWhitelisted = config.publicAccess || isOwner || db.hasAccess(sender);
   // Mode diam AI disimpan per grup; command bot biasa tetap diproses.
