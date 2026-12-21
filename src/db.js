@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS user_activity (
   dm_message_count INTEGER NOT NULL DEFAULT 0,
   group_message_count INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS idx_user_activity_last_seen ON user_activity(last_seen);`;`);
+CREATE INDEX IF NOT EXISTS idx_user_activity_last_seen ON user_activity(last_seen);`);
 
 const q = {
   has:    db.prepare('SELECT 1 FROM access WHERE number = ?'),
