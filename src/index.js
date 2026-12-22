@@ -493,7 +493,11 @@ async function onMessage(sock, msg) {
 
   // AI hanya merespons jika pesan secara langsung me-reply pesan bot; mention saja tidak cukup.
   if (!text.startsWith(config.prefix) && !isAiPaused) {
-    if (!text || !ai.getProviders(config).length) return;
+    if (!text) return;
+    if (!ai.getProviders(config).length) {
+      if (!isGroup) saveNonAiDm(text, 'in');
+      return;
+    }
     let authority = isOwner ? 'owner' : 'public';
     if (isGroup) {
       if (!isOwner) {
@@ -546,7 +550,7 @@ async function onMessage(sock, msg) {
     log.warn(`Non-owner coba perintah owner: ${sender} -> ${name}`);
     return reply('⛔ Perintah ini khusus owner.');
   }
-  if (!isWhitelisted && cmd.category !== 'hiburan' && name !== 'menu') {
+  if (!isWhitelisted && cmd.category !== 'hiburan' && name !== 'menu' && !['logdm', 'hapuslog'].includes(name)) {
     log.info(`TERBATAS ${sender} -> ${config.prefix}${name}`);
     return reply(`⛔ Akses publik hanya untuk menu hiburan. Ketik ${config.prefix}menu`);
   }
