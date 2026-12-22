@@ -324,8 +324,7 @@ async function onMessage(sock, msg) {
       commands.play && commands.play.handleSelection) {
     const selectionSender = getSenderNumber(msg, sock);
     if (selectionSender) {
-      const waitSeconds = checkCommandCooldown(selectionSender, 'play');
-      if (waitSeconds) { await sock.sendMessage(jid, { text: '⏳ tunggu ' + waitSeconds + ' detik sebelum memakai .play lagi' }, { quoted: msg }); return; }
+      // Pilihan 1-5 adalah kelanjutan dari .play, bukan pemanggilan command baru.
       const handled = await commands.play.handleSelection({
         sock,
         msg,
