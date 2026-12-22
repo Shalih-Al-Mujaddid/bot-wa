@@ -373,31 +373,24 @@ module.exports = {
     hidden: true,
     category: 'owner',
     owner: true,
-    desc: 'Lihat riwayat percakapan yang tersimpan untuk pengguna DM berdasarkan nomor urut atau nomor WhatsApp',
+    desc: 'Lihat riwayat AI berdasarkan ID permanen, nomor WhatsApp, atau JID LID',
     async run({ args, reply }) {
       const target = String(args[0] || '').trim();
-      const limit = Math.max(2, Math.min(20, Number(args[1]) || 12));
-      if (!target) return reply('Format: ' + config.prefix + 'detaildm <nomor-urut-atau-nomor-wa> [jumlah pesan]. Contoh: ' + config.prefix + 'detaildm 2');
-      let number = target.replace(/\D/g, '');
-      let displayIndex = null;
-      if (/^\d{1,2}$/.test(target)) {
-        displayIndex = Number(target);
-        const users = db.listDmUsers(100, 0);
-        const selected = users[displayIndex - 1];
-        if (!selected) return reply('Nomor urut ' + displayIndex + ' tidak ada di daftar pengguna DM saat ini.');
-        number = String(selected.number || '');
-      }
-      if (!/^\d{8,15}$/.test(number)) return reply('Nomor pengguna tidak valid. Gunakan nomor urut dari daftar DM atau nomor WhatsApp lengkap.');
-      const history = db.getAiHistoryWithTime(number + '@s.whatsapp.net', limit);
+      const limit = Math.max(2, Math.min(30, Number(args[1]) || 12));
+      if (!target) return reply('Format: ' + config.prefix + 'detaildm <ID-permanen|nomor-wa|JID-LID> [jumlah pesan]. Contoh: ' + config.prefix + 'detaildm 2');
+      const selected = db.findUserForDetail(target);
+      if (!selected) return reply('Pengguna tidak ditemukan. Gunakan ID permanen dari .pernahchat, nomor WhatsApp lengkap, atau JID LID yang sudah terpetakan.');
+      const history = db.getAiHistoryForUser(selected.primary_id, limit);
+      const displayUser = selected.phone_number || selected.primary_id;
       if (!history.length) {
-        return reply('Belum ada riwayat percakapan AI yang tersimpan untuk ' + number + '. Catatan aktivitas hanya menyimpan jumlah dan waktu pesan; pesan yang tidak pernah masuk ke riwayat AI tidak bisa dipulihkan.');
+        return reply('Belum ada riwayat AI yang tersimpan untuk pengguna #' + selected.id + ' (' + displayUser + '). Statistik aktivitas tidak menyimpan isi pesan lama.');
       }
       const lines = history.map((item) => {
         const who = item.role === 'user' ? 'Pengguna' : 'ZEN';
         const content = String(item.content || '').replace(/\s+/g, ' ').trim().slice(0, 900);
         return '[' + (item.created_at || 'waktu tidak tersedia') + '] ' + who + ': ' + content;
       });
-      return reply('🗂️ *Riwayat percakapan yang tersimpan*\nPengguna: ' + number + (displayIndex ? ' (nomor urut ' + displayIndex + ')' : '') + '\n\n' + lines.join('\n\n') + '\n\nCatatan: ini hanya pesan yang pernah tersimpan di riwayat AI ZEN, bukan seluruh pesan WhatsApp pengguna.');
+      return reply('🗂️ *Riwayat percakapan AI tersimpan*\nID pengguna: *#' + selected.id + '*\nPengguna: ' + displayUser + '\n\n' + lines.join('\n\n') + '\n\nCatatan: hanya riwayat AI yang tersimpan, bukan seluruh pesan WhatsApp.');
     },
   },
 
@@ -414,8 +407,9 @@ module.exports = {
       const total = Number(stats.dm_users) || 0;
       if (!total) return reply('📭 Belum ada aktivitas chat pribadi yang tercatat sejak fitur ini diaktifkan.');
       if (!rows.length) return reply('Halaman tersebut kosong. Total halaman: ' + Math.ceil(total / pageSize));
-      const lines = rows.map((r, i) =>
-        `${(page - 1) * pageSize + i + 1}. *${r.push_name || 'Tanpa nama'}* — ${r.number}\n   Pesan DM: ${r.dm_message_count} · Terakhir: ${formatTime(r.last_seen, config.timezone)}`
+      const lines = rows.map((r) =>
+        '#' + r.id + '. *' + (r.push_name || 'Tanpa nama') + '* — ' + (r.number || r.primary_id) +
+        '\n   Pesan DM: ' + r.dm_message_count + ' · Terakhir: ' + formatTime(r.last_seen, config.timezone)
       );
       const pages = Math.ceil(total / pageSize);
       return reply('👥 *Pengguna yang pernah chat pribadi*\nHalaman ' + page + '/' + pages + ' · Total ' + total + '\n\n' + lines.join('\n\n') +
