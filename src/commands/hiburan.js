@@ -63,8 +63,8 @@ async function videoToWebp(buffer) {
   const id = crypto.randomBytes(6).toString('hex');
   const inPath = path.join(os.tmpdir(), `wa-in-${id}.mp4`);
   const outPath = path.join(os.tmpdir(), `wa-out-${id}.webp`);
-  fs.writeFileSync(inPath, buffer);
   try {
+    fs.writeFileSync(inPath, buffer, { flag: 'wx' });
     await execFileAsync(ffmpegPath, [
       '-y', '-i', inPath,
       '-t', '7',
