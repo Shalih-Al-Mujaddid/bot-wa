@@ -162,6 +162,7 @@ async function renderBratSticker(text, size = 'big') {
 
   // Gaya referensi Pinterest: bidang abu-abu sangat muda, teks hitam,
   // sans-serif condensed, rata kiri, dan rapat seperti meme tipografi.
+  // Bratb/bratk dirender langsung ke Buffer; tidak membuat file sementara di disk.
   const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
     <rect width="512" height="512" fill="#F3F3F3"/>
     <text text-anchor="start" font-family="DejaVu Sans Condensed, Liberation Sans Narrow, Arial, sans-serif"
