@@ -58,7 +58,7 @@ module.exports = function createUmumCommands(getCommands) {
         if (mode !== 'on' && mode !== 'off') {
           const enabled = db.getChatLogOptIn(selected.primary_id);
           return reply('🔐 Pencatatan isi pesan DM: ' + (enabled ? 'AKTIF' : 'NONAKTIF') +
-            '\\nGunakan .logdm on untuk menyetujui atau .logdm off untuk berhenti.');
+            '\nGunakan .logdm on untuk menyetujui atau .logdm off untuk berhenti.');
         }
         const enabled = mode === 'on';
         db.setChatLogOptIn(selected.primary_id, enabled);
