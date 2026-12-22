@@ -758,7 +758,7 @@ async function start() {
       catch (e) {
         log.error('Error menangani pesan:', e && (e.stack || e.message) || e);
         const incoming = extractText(msg).trim();
-        const command = incoming.startsWith(config.prefix) ? incoming.split(/\\s+/)[0].slice(0, 40) : 'message handler';
+        const command = incoming.startsWith(config.prefix) ? incoming.split(/\s+/)[0].slice(0, 40) : 'message handler';
         await reportError(sock, config, command, e);
       }
     }
