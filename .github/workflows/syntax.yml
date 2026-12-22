@@ -2,7 +2,7 @@ name: Bot syntax checks
 
 on:
   push:
-    branches: [main, feat/ai-owner-public-hierarchy, feature/zen-ai-memory-chatlog-privacy-stage-4, feature/zen-play-audio-temp-cleanup-stage-5]
+    branches: [main, feat/ai-owner-public-hierarchy, feature/zen-ai-memory-chatlog-privacy-stage-4, feature/zen-play-audio-temp-cleanup-stage-5, feature/zen-cooldown-error-backup-stage-6]
   pull_request:
     branches: [main, feature/zen-pn-lid-identity-stage-3]
 
