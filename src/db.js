@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS group_settings (
   jid        TEXT PRIMARY KEY,
   antilink   INTEGER NOT NULL DEFAULT 0,
   welcome    INTEGER NOT NULL DEFAULT 0,
+  games_enabled INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS user_activity (
@@ -99,6 +100,20 @@ const backfillUsers = db.transaction(() => {
 });
 backfillUsers();
 
+
+// Additive migration: grup lama tetap aktif untuk fitur hiburan/game seperti perilaku sebelumnya.
+const groupSettingColumns = db.prepare('PRAGMA table_info(group_settings)').all().map((column) => column.name);
+if (!groupSettingColumns.includes('games_enabled')) {
+  db.exec('ALTER TABLE group_settings ADD COLUMN games_enabled INTEGER NOT NULL DEFAULT 1');
+}
+db.exec(`CREATE TABLE IF NOT EXISTS ai_daily_usage (
+  primary_id TEXT NOT NULL,
+  usage_date TEXT NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (primary_id, usage_date)
+)`);
+
 const q = {
   has:    db.prepare('SELECT 1 FROM access WHERE number = ?'),
   add:    db.prepare('INSERT OR IGNORE INTO access (number, label, added_by) VALUES (?, ?, ?)'),
@@ -109,7 +124,7 @@ const q = {
   recent: db.prepare('SELECT ts, actor, action, target FROM audit ORDER BY id DESC LIMIT ?'),
   getSet: db.prepare('SELECT value FROM settings WHERE key = ?'),
   setSet: db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
-  getGrp: db.prepare('SELECT antilink, welcome FROM group_settings WHERE jid = ?'),
+  getGrp: db.prepare('SELECT antilink, welcome, games_enabled FROM group_settings WHERE jid = ?'),
   getMute: db.prepare('SELECT until_ms FROM group_mutes WHERE group_jid = ? AND number = ?'),
   setMute: db.prepare(`INSERT INTO group_mutes (group_jid, number, until_ms) VALUES (?, ?, ?)
     ON CONFLICT(group_jid, number) DO UPDATE SET until_ms = excluded.until_ms`),
@@ -139,9 +154,14 @@ const q = {
   getAiHistoryWithTime: db.prepare('SELECT seq, role, content, created_at FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?'),
   addAiHistory: db.prepare('INSERT INTO ai_history (conversation_key, role, content) VALUES (?, ?, ?)'),
   trimAiHistory: db.prepare('DELETE FROM ai_history WHERE conversation_key = ? AND seq NOT IN (SELECT seq FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?)'),
-  setGrp: db.prepare(`INSERT INTO group_settings (jid, antilink, welcome, updated_at)
-    VALUES (?, ?, ?, datetime('now'))
-    ON CONFLICT(jid) DO UPDATE SET antilink = excluded.antilink, welcome = excluded.welcome, updated_at = datetime('now')`),
+  setGrp: db.prepare(`INSERT INTO group_settings (jid, antilink, welcome, games_enabled, updated_at)
+    VALUES (?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(jid) DO UPDATE SET antilink = excluded.antilink, welcome = excluded.welcome, games_enabled = excluded.games_enabled, updated_at = datetime('now')`),
+  getDailyAiUsage: db.prepare('SELECT used FROM ai_daily_usage WHERE primary_id = ? AND usage_date = ?'),
+  upsertDailyAiUsage: db.prepare(`INSERT INTO ai_daily_usage (primary_id, usage_date, used, updated_at)
+    VALUES (?, ?, 1, datetime('now'))
+    ON CONFLICT(primary_id, usage_date) DO UPDATE SET used = ai_daily_usage.used + 1, updated_at = datetime('now')`),
+  refundDailyAiUsage: db.prepare('UPDATE ai_daily_usage SET used = MAX(0, used - 1), updated_at = datetime(\'now\') WHERE primary_id = ? AND usage_date = ?'),
   recordActivity: db.prepare(`INSERT INTO user_activity (number, push_name, first_seen, last_seen, message_count, dm_message_count, group_message_count)
     VALUES (?, ?, datetime('now'), datetime('now'), 1, ?, ?)
     ON CONFLICT(number) DO UPDATE SET
@@ -276,6 +296,20 @@ module.exports = {
   listAccess: (limit = 30, offset = 0) => q.list.all(limit, offset),
   countAccess: () => q.count.get().c,
   recentAudit: (n = 15) => q.recent.all(n),
+  getDailyAiUsage: (primaryId, date = new Date().toISOString().slice(0, 10)) => Number((q.getDailyAiUsage.get(String(primaryId), String(date)) || {}).used || 0),
+  consumeDailyAiQuota: (primaryId, limit = 20, date = new Date().toISOString().slice(0, 10)) => {
+    const cleanId = String(primaryId || '');
+    if (!cleanId) return { allowed: false, used: 0, remaining: 0, limit };
+    const reserve = db.transaction(() => {
+      const used = Number((q.getDailyAiUsage.get(cleanId, String(date)) || {}).used || 0);
+      if (used >= limit) return { allowed: false, used, remaining: 0, limit };
+      q.upsertDailyAiUsage.run(cleanId, String(date));
+      const nextUsed = used + 1;
+      return { allowed: true, used: nextUsed, remaining: Math.max(0, limit - nextUsed), limit };
+    });
+    return reserve();
+  },
+  refundDailyAiQuota: (primaryId, date = new Date().toISOString().slice(0, 10)) => q.refundDailyAiUsage.run(String(primaryId), String(date)).changes > 0,
   getSetting: (k, def = null) => {
     const row = q.getSet.get(String(k));
     return row ? row.value : def;
@@ -390,15 +424,16 @@ module.exports = {
   clearGroupMute: (jid, number) => q.delMute.run(String(jid), String(number)).changes > 0,
   getGroupSettings: (jid) => {
     const row = q.getGrp.get(String(jid));
-    return row ? { antilink: !!row.antilink, welcome: !!row.welcome } : { antilink: false, welcome: false };
+    return row ? { antilink: !!row.antilink, welcome: !!row.welcome, games: row.games_enabled !== 0 } : { antilink: false, welcome: false, games: true };
   },
   setGroupSetting: (jid, field, enabled) => {
-    const cur = q.getGrp.get(String(jid)) || { antilink: 0, welcome: 0 };
+    const cur = q.getGrp.get(String(jid)) || { antilink: 0, welcome: 0, games_enabled: 1 };
     const next = {
       antilink: field === 'antilink' ? (enabled ? 1 : 0) : cur.antilink,
       welcome: field === 'welcome' ? (enabled ? 1 : 0) : cur.welcome,
+      games_enabled: field === 'games' ? (enabled ? 1 : 0) : (cur.games_enabled === undefined ? 1 : cur.games_enabled),
     };
-    q.setGrp.run(String(jid), next.antilink, next.welcome);
-    return { antilink: !!next.antilink, welcome: !!next.welcome };
+    q.setGrp.run(String(jid), next.antilink, next.welcome, next.games_enabled);
+    return { antilink: !!next.antilink, welcome: !!next.welcome, games: !!next.games_enabled };
   },
 };
