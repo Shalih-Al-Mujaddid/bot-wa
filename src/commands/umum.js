@@ -41,7 +41,7 @@ function buildMenu(commands, isOwner, isWhitelisted = true) {
     }
   }
   lines.push('╰━━━━━━━━━━━━');
-  return lines.join('\\n');
+  return lines.join('\n');
 }
 
 module.exports = function createUmumCommands(getCommands) {
