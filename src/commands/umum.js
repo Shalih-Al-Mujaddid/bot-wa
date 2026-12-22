@@ -47,6 +47,39 @@ module.exports = function createUmumCommands(getCommands) {
       },
     },
 
+    logdm: {
+      category: 'umum',
+      owner: false,
+      desc: 'Atur persetujuan penyimpanan isi pesan DM: on/off',
+      async run({ sender, args, reply }) {
+        const selected = db.findUserForDetail(String(sender) + '@s.whatsapp.net');
+        if (!selected) return reply('⚠️ Identitas akun belum tersedia. Kirim pesan lagi lalu coba perintah ini.');
+        const mode = String(args[0] || '').toLowerCase();
+        if (mode !== 'on' && mode !== 'off') {
+          const enabled = db.getChatLogOptIn(selected.primary_id);
+          return reply('🔐 Pencatatan isi pesan DM: ' + (enabled ? 'AKTIF' : 'NONAKTIF') +
+            '\nGunakan .logdm on untuk menyetujui atau .logdm off untuk berhenti.');
+        }
+        const enabled = mode === 'on';
+        db.setChatLogOptIn(selected.primary_id, enabled);
+        return reply(enabled
+          ? '✅ Persetujuan aktif. Pesan DM non-AI berikutnya dapat disimpan untuk konteks/diagnostik dan dihapus dengan .hapuslog. Retensi maksimal 30 hari.'
+          : '🔒 Persetujuan dimatikan. Pesan DM non-AI berikutnya tidak akan disimpan. Data yang sudah tersimpan tetap ada; gunakan .hapuslog untuk menghapusnya.');
+      },
+    },
+
+    hapuslog: {
+      category: 'umum',
+      owner: false,
+      desc: 'Hapus isi pesan DM yang tersimpan',
+      async run({ sender, reply }) {
+        const selected = db.findUserForDetail(sender);
+        if (!selected) return reply('Belum ada data log untuk akun ini.');
+        const deleted = db.deleteChatLogs(selected.primary_id);
+        return reply('🗑️ Isi chat_logs akun ini berhasil dihapus (' + deleted + ' baris). Status persetujuan .logdm tidak berubah.');
+      },
+    },
+
     ping: {
       category: 'umum',
       owner: false,

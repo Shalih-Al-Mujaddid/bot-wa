@@ -160,6 +160,10 @@ const q = {
   mapJid: db.prepare('INSERT INTO lid_map (jid, primary_id) VALUES (?, ?) ON CONFLICT(jid) DO UPDATE SET primary_id = excluded.primary_id'),
   upsertUser: db.prepare('INSERT INTO users (primary_id, phone_number, push_name) VALUES (?, ?, ?) ON CONFLICT(primary_id) DO UPDATE SET phone_number = COALESCE(excluded.phone_number, users.phone_number), push_name = CASE WHEN excluded.push_name <> \'\' THEN excluded.push_name ELSE users.push_name END, last_seen = datetime(\'now\')'),
   bumpUserActivity: db.prepare('UPDATE users SET push_name = CASE WHEN ? <> \'\' THEN ? ELSE push_name END, last_seen = datetime(\'now\'), message_count = message_count + 1, dm_message_count = dm_message_count + ?, group_message_count = group_message_count + ? WHERE primary_id = ?'),
+  setLogOptIn: db.prepare('UPDATE users SET log_opt_in = ? WHERE primary_id = ?'),
+  getLogOptIn: db.prepare('SELECT log_opt_in FROM users WHERE primary_id = ?'),
+  insertChatLog: db.prepare('INSERT INTO chat_logs (primary_id, direction, content) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM users WHERE primary_id = ? AND log_opt_in = 1)'),
+  deleteChatLogs: db.prepare('DELETE FROM chat_logs WHERE primary_id = ?'),
 };
 
 function normalizeIdentityJid(value) {
@@ -214,8 +218,8 @@ module.exports = {
     if (/^\d{8,15}$/.test(number)) return q.userByPhone.get(number) || null;
     return null;
   },
-  getAiHistoryForUser: (primaryId, limit = 12) => {
-    const max = Math.max(2, Math.min(30, Number(limit) || 12));
+  getAiHistoryForUser: (primaryId, limit = 25) => {
+    const max = Math.max(2, Math.min(30, Number(limit) || 25));
     const aliases = db.prepare('SELECT jid FROM lid_map WHERE primary_id = ?').all(String(primaryId)).map((row) => row.jid);
     if (!aliases.includes(String(primaryId))) aliases.push(String(primaryId));
     const user = q.userByPrimary.get(String(primaryId));
@@ -226,6 +230,26 @@ module.exports = {
     const rows = [];
     for (const alias of aliases) rows.push(...q.getAiHistoryWithTime.all(alias, max));
     return rows.sort((a, b) => Number(a.seq) - Number(b.seq)).slice(-max);
+  },
+  setChatLogOptIn: (primaryId, enabled) => q.setLogOptIn.run(enabled ? 1 : 0, String(primaryId)).changes > 0,
+  getChatLogOptIn: (primaryId) => Boolean((q.getLogOptIn.get(String(primaryId)) || {}).log_opt_in),
+  saveChatLog: (primaryId, direction, content) => {
+    const cleanDirection = direction === 'out' ? 'out' : 'in';
+    const cleanContent = String(content || '').trim().slice(0, 4000);
+    if (!cleanContent) return false;
+    return q.insertChatLog.run(String(primaryId), cleanDirection, cleanContent, String(primaryId)).changes > 0;
+  },
+  deleteChatLogs: (primaryId) => q.deleteChatLogs.run(String(primaryId)).changes,
+  pruneChatLogsIfDue: () => {
+    const lastRun = q.getSet.get('chat_logs_last_prune')?.value;
+    const lastMs = lastRun ? Date.parse(lastRun) : 0;
+    if (Number.isFinite(lastMs) && Date.now() - lastMs < 24 * 60 * 60 * 1000) return 0;
+    const prune = db.transaction(() => {
+      const result = db.prepare("DELETE FROM chat_logs WHERE created_at < datetime('now', '-30 days')").run();
+      q.setSet.run('chat_logs_last_prune', new Date().toISOString());
+      return result.changes;
+    });
+    return prune();
   },
   recordUserActivity: (number, pushName, isGroup, primaryId = null) => {
     const cleanNumber = String(number || '').replace(/\D/g, '');
@@ -257,9 +281,9 @@ module.exports = {
     return row ? row.value : def;
   },
   setSetting: (k, v) => { q.setSet.run(String(k), String(v)); },
-  getAiHistory: (key, limit = 12) => q.getAiHistory.all(String(key), Math.max(2, Math.min(30, Number(limit) || 12))).reverse(),
-  getAiHistoryWithTime: (key, limit = 12) => q.getAiHistoryWithTime.all(String(key), Math.max(2, Math.min(30, Number(limit) || 12))).reverse(),
-  saveAiExchange: (key, userText, assistantText, limit = 12) => {
+  getAiHistory: (key, limit = 25) => q.getAiHistory.all(String(key), Math.max(2, Math.min(30, Number(limit) || 25))).reverse(),
+  getAiHistoryWithTime: (key, limit = 25) => q.getAiHistoryWithTime.all(String(key), Math.max(2, Math.min(30, Number(limit) || 12))).reverse(),
+  saveAiExchange: (key, userText, assistantText, limit = 25) => {
     const save = db.transaction(() => {
       q.addAiHistory.run(String(key), 'user', String(userText).slice(0, 4000));
       q.addAiHistory.run(String(key), 'model', String(assistantText).slice(0, 4000));

@@ -24,6 +24,13 @@ const ai = require('./ai');
 const aiQueue = require('./aiQueue');
 const { log, getSenderNumber, extractText, getMessageContextInfo, toNum, jidToNumber, normalizeNumber, isParticipantAdmin } = require('./utils');
 
+// Bersihkan chat_logs yang melewati retensi 30 hari saat startup dan cek berkala.
+try { db.pruneChatLogsIfDue(); } catch (e) { log.warn('Auto-prune chat_logs gagal:', e && e.message); }
+setInterval(() => {
+  try { db.pruneChatLogsIfDue(); }
+  catch (e) { log.warn('Auto-prune chat_logs gagal:', e && e.message); }
+}, 6 * 60 * 60 * 1000).unref();
+
 // Muat prefix tersimpan dari SQLite jika ada
 const savedPrefix = db.getSetting('prefix');
 if (savedPrefix) config.prefix = savedPrefix;
@@ -119,6 +126,11 @@ async function onMessage(sock, msg) {
   }
   let responseQuotedMsg = msg;
   const reply = (t) => sock.sendMessage(jid, { text: t }, { quoted: responseQuotedMsg });
+  const saveNonAiDm = (content, direction = 'in') => {
+    if (isGroup || !resolvedUser || !db.getChatLogOptIn(resolvedUser.primary_id)) return false;
+    try { return db.saveChatLog(resolvedUser.primary_id, direction, content); }
+    catch (e) { log.warn('Gagal menyimpan chat_logs:', e && e.message); return false; }
+  };
 
   // Bot hanya memproses pesan yang me-reply pesan milik bot sendiri.
   const contextInfo = getMessageContextInfo(msg);
@@ -432,7 +444,7 @@ async function onMessage(sock, msg) {
       const cmd = commands[name];
       if (cmd) {
         if (cmd.owner && !isOwner) return reply('⛔ Perintah ini khusus owner.');
-        if (!isWhitelisted && cmd.category !== 'hiburan' && name !== 'menu') {
+        if (!isWhitelisted && cmd.category !== 'hiburan' && name !== 'menu' && !['logdm', 'hapuslog'].includes(name)) {
           return reply('⛔ Akses publik hanya untuk menu hiburan. Ketik ' + config.prefix + 'menu');
         }
         if (cmd.group && !isGroup) return reply('⛔ Perintah ini hanya bisa digunakan di dalam grup.');
@@ -453,6 +465,7 @@ async function onMessage(sock, msg) {
           }
         }
         log.info('NATURAL INTENT ' + sender + ' -> ' + config.prefix + name);
+        if (!isGroup && !['logdm', 'hapuslog'].includes(name)) saveNonAiDm(text, 'in');
         // Simpan pasangan pesan + jawaban untuk command data read-only owner DM,
         // agar follow-up seperti "sebutkan semuanya" tetap punya konteks.
         const contextualCommands = new Set(['aktivitas', 'pernahchat', 'jumlahdm', 'detaildm', 'daftargrup', 'jumlahgrup', 'statuszen']);
@@ -463,11 +476,14 @@ async function onMessage(sock, msg) {
         };
         const result = await cmd.run({
           sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta,
-          args: intent.args || [], reply: contextualReply, pendingPlay,
+          args: intent.args || [], reply: async (message, ...replyArgs) => {
+            if (!isGroup && !['logdm', 'hapuslog'].includes(name) && typeof message === 'string') saveNonAiDm(message, 'out');
+            return contextualReply(message, ...replyArgs);
+          }, pendingPlay,
           groupContext: isGroup ? (groupChatContext.get(jid) || []) : [],
         });
         if (isOwner && !isGroup && contextualCommands.has(name) && commandReplyText) {
-          try { db.saveAiExchange(jid, text, commandReplyText, 12); }
+          try { db.saveAiExchange(jid, text, commandReplyText, 25); }
           catch (e) { log.warn('Gagal menyimpan konteks command owner:', e && e.message); }
         }
         return result;
@@ -477,7 +493,11 @@ async function onMessage(sock, msg) {
 
   // AI hanya merespons jika pesan secara langsung me-reply pesan bot; mention saja tidak cukup.
   if (!text.startsWith(config.prefix) && !isAiPaused) {
-    if (!text || !ai.getProviders(config).length) return;
+    if (!text) return;
+    if (!ai.getProviders(config).length) {
+      if (!isGroup) saveNonAiDm(text, 'in');
+      return;
+    }
     let authority = isOwner ? 'owner' : 'public';
     if (isGroup) {
       if (!isOwner) {
@@ -530,7 +550,7 @@ async function onMessage(sock, msg) {
     log.warn(`Non-owner coba perintah owner: ${sender} -> ${name}`);
     return reply('⛔ Perintah ini khusus owner.');
   }
-  if (!isWhitelisted && cmd.category !== 'hiburan' && name !== 'menu') {
+  if (!isWhitelisted && cmd.category !== 'hiburan' && name !== 'menu' && !['logdm', 'hapuslog'].includes(name)) {
     log.info(`TERBATAS ${sender} -> ${config.prefix}${name}`);
     return reply(`⛔ Akses publik hanya untuk menu hiburan. Ketik ${config.prefix}menu`);
   }
@@ -559,8 +579,13 @@ async function onMessage(sock, msg) {
   }
 
   log.info(`OK       ${sender}${isOwner ? ' (owner)' : isWhitelisted ? '' : ' (publik)'} -> ${config.prefix}${name}`);
+  if (!isGroup && !['logdm', 'hapuslog'].includes(name)) saveNonAiDm(text, 'in');
+  const commandReply = async (message, ...replyArgs) => {
+    if (!isGroup && !['logdm', 'hapuslog'].includes(name) && typeof message === 'string') saveNonAiDm(message, 'out');
+    return reply(message, ...replyArgs);
+  };
   await cmd.run({
-    sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply, pendingPlay,
+    sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply: commandReply, pendingPlay,
     groupContext: isGroup ? (groupChatContext.get(jid) || []) : [],
   });
 }
