@@ -914,7 +914,7 @@ module.exports = {
           trigger: 'command',
         });
         const quotaNote = quotaReservation
-          ? '\\n\\n📊 Sisa kuota AI hari ini: ' + quotaReservation.remaining + '/20'
+          ? '\n\n📊 Sisa kuota AI hari ini: ' + quotaReservation.remaining + '/20'
           : '';
         return reply(answer.slice(0, 3500) + quotaNote);
       } catch (e) {
