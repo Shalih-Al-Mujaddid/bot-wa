@@ -84,7 +84,9 @@ CREATE TABLE IF NOT EXISTS user_activity (
   dm_message_count INTEGER NOT NULL DEFAULT 0,
   group_message_count INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS idx_user_activity_last_seen ON user_activity(last_seen); 
+CREATE INDEX IF NOT EXISTS idx_user_activity_last_seen ON user_activity(last_seen);
+`);
+
 db.exec('CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, primary_id TEXT NOT NULL UNIQUE, phone_number TEXT, push_name TEXT NOT NULL DEFAULT \'\', first_seen TEXT NOT NULL DEFAULT (datetime(\'now\')), last_seen TEXT NOT NULL DEFAULT (datetime(\'now\')), message_count INTEGER NOT NULL DEFAULT 0, dm_message_count INTEGER NOT NULL DEFAULT 0, group_message_count INTEGER NOT NULL DEFAULT 0, log_opt_in INTEGER NOT NULL DEFAULT 0 CHECK (log_opt_in IN (0,1)))');
 db.exec('CREATE TABLE IF NOT EXISTS lid_map (jid TEXT PRIMARY KEY, primary_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime(\'now\')))');
 db.exec('CREATE INDEX IF NOT EXISTS idx_lid_map_primary_id ON lid_map(primary_id)');
@@ -190,7 +192,8 @@ function resolveUserKey(jid, msg) {
     if (mapped && mapped.primary_id) { primaryId = mapped.primary_id; break; }
   }
   if (!primaryId) primaryId = pn || lid;
-  const phoneNumber = pn ? pn.slice(0, pn.indexOf('@')) : (primaryId.endsWith('@s.whatsapp.net') ? primaryId.split('@')[0] : null);
+  const existingUser = q.userByPrimary.get(primaryId);
+  const phoneNumber = pn ? pn.slice(0, pn.indexOf('@')) : ((existingUser && existingUser.phone_number) || (primaryId.endsWith('@s.whatsapp.net') ? primaryId.split('@')[0] : null));
   const pushName = String((msg && msg.pushName) || '').slice(0, 80);
   q.upsertUser.run(primaryId, phoneNumber, pushName);
   for (const candidate of candidates) q.mapJid.run(candidate, primaryId);
