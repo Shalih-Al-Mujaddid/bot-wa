@@ -29,7 +29,7 @@ async function getAudioDurationSeconds(filePath) {
   } catch (error) {
     stderr = String(error && error.stderr || '');
   }
-  const match = stderr.match(/Duration:\\s*(\\d{2,}):(\\d{2}):(\\d{2}(?:\\.\\d+)?)/i);
+  const match = stderr.match(/Duration:\s*(\d{2,}):(\d{2}):(\d{2}(?:\.\d+)?)/i);
   if (!match) throw new Error('Durasi MP3 tidak dapat diverifikasi atau file tidak valid.');
   return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
 }
@@ -1004,11 +1004,11 @@ module.exports = {
             throw new Error('Durasi audio terlalu panjang (maksimal 15 menit).');
           }
 
-          const fileName = String(track.title || video.title || 'audio').replace(/[^\\w\\s-]/g, '').trim().slice(0, 80) || 'audio';
+          const fileName = String(track.title || video.title || 'audio').replace(/[^\w\s-]/g, '').trim().slice(0, 80) || 'audio';
           const sourceLink = track.sourceLink || (track.id
             ? 'https://archive.org/details/' + track.id
             : track.url);
-          await reply('🎵 *' + track.title + '*\\n👤 ' + (track.artist || 'Artis tidak tercantum') + '\\n📅 ' + (track.year || 'Tahun tidak tercantum') + '\\n📜 Lisensi: ' + track.licenseurl + '\\n🔗 Sumber: ' + sourceLink);
+          await reply('🎵 *' + track.title + '*\n👤 ' + (track.artist || 'Artis tidak tercantum') + '\n📅 ' + (track.year || 'Tahun tidak tercantum') + '\n📜 Lisensi: ' + track.licenseurl + '\n🔗 Sumber: ' + sourceLink);
           if (pending.asDocument) {
             await sock.sendMessage(jid, { document: audio, mimetype: 'audio/mpeg', fileName: fileName + '.mp3' }, { quoted: msg });
           } else {
@@ -1033,7 +1033,7 @@ module.exports = {
         } else if (/Durasi MP3 tidak dapat diverifikasi|tidak valid|kosong/i.test(errorMessage)) {
           userMessage = 'File audio tidak valid atau durasinya tidak bisa diperiksa. Coba pilih lagu lain.';
         }
-        await reply(`⚠️ ${userMessage}\\nKamu tetap bisa memutarnya melalui YouTube:\n${video.url}`);
+        await reply(`⚠️ ${userMessage}\nKamu tetap bisa memutarnya melalui YouTube:\n${video.url}`);
       }
       return true;
     },
