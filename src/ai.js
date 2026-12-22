@@ -1,6 +1,6 @@
 'use strict';
 
-const MAX_HISTORY = 12;
+const MAX_HISTORY = 25;
 const PRIMARY_TIMEOUT_MS = 12000;
 const BACKUP_TIMEOUT_MS = 10000;
 const BACKUP_START_DELAY_MS = 1800;
