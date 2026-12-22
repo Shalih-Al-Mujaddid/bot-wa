@@ -52,7 +52,7 @@ module.exports = function createUmumCommands(getCommands) {
       owner: false,
       desc: 'Atur persetujuan penyimpanan isi pesan DM: on/off',
       async run({ sender, args, reply }) {
-        const selected = db.findUserForDetail(sender);
+        const selected = db.findUserForDetail(String(sender) + '@s.whatsapp.net');
         if (!selected) return reply('⚠️ Identitas akun belum tersedia. Kirim pesan lagi lalu coba perintah ini.');
         const mode = String(args[0] || '').toLowerCase();
         if (mode !== 'on' && mode !== 'off') {
