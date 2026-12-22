@@ -874,7 +874,7 @@ module.exports = {
     category: 'hiburan',
     owner: false,
     desc: (p) => `Tanya AI → ${p}ai pertanyaan`,
-    async run({ args, reply, sock, jid, sender, isOwner, isGroup, msg, groupMeta, groupContext }) {
+    async run({ args, reply, sock, jid, sender, userKey, isOwner, isGroup, msg, groupMeta, groupContext }) {
       const prompt = args.join(' ').trim();
       if (!prompt) return reply(`Format: ${config.prefix}ai <pertanyaan>`);
       let actionGroupMeta = groupMeta;
@@ -883,6 +883,16 @@ module.exports = {
         catch (e) { log.warn('Gagal mengambil metadata untuk perintah AI owner:', e && e.message); }
       }
       if (await runOwnerAiAction({ prompt, sock, msg, jid, isOwner, isGroup, groupMeta: actionGroupMeta, groupContext, reply })) return;
+      const quotaDate = new Date().toISOString().slice(0, 10);
+      const quotaExempt = isOwner || db.hasAccess(sender);
+      let quotaReservation = null;
+      if (!quotaExempt) {
+        if (!userKey) return reply('⚠️ Identitas akun belum siap. Coba kirim pesan lagi lalu ulangi perintah .ai.');
+        quotaReservation = db.consumeDailyAiQuota(userKey, 20, quotaDate);
+        if (!quotaReservation.allowed) {
+          return reply('⛔ Kuota .ai hari ini habis (20/20). Coba lagi setelah reset harian.');
+        }
+      }
       let authority = isOwner ? 'owner' : 'public';
       if (isGroup && !isOwner) {
         try {
@@ -903,10 +913,14 @@ module.exports = {
           authority,
           trigger: 'command',
         });
-        return reply(answer.slice(0, 3500));
+        const quotaNote = quotaReservation
+          ? '\\n\\n📊 Sisa kuota AI hari ini: ' + quotaReservation.remaining + '/20'
+          : '';
+        return reply(answer.slice(0, 3500) + quotaNote);
       } catch (e) {
+        if (quotaReservation) db.refundDailyAiQuota(userKey, quotaDate);
         log.error('AI command error:', e && e.message);
-        return reply('⚠️ AI sedang mengalami kendala. Coba lagi sebentar ya.');
+        return reply('⚠️ AI sedang mengalami kendala. Kuota tidak terpotong, coba lagi sebentar ya.');
       }
     },
   },
