@@ -281,7 +281,7 @@ module.exports = {
     return row ? row.value : def;
   },
   setSetting: (k, v) => { q.setSet.run(String(k), String(v)); },
-  getAiHistory: (key, limit = 25) => q.getAiHistory.all(String(key), Math.max(2, Math.min(30, Number(limit) || 12))).reverse(),
+  getAiHistory: (key, limit = 25) => q.getAiHistory.all(String(key), Math.max(2, Math.min(30, Number(limit) || 25))).reverse(),
   getAiHistoryWithTime: (key, limit = 25) => q.getAiHistoryWithTime.all(String(key), Math.max(2, Math.min(30, Number(limit) || 12))).reverse(),
   saveAiExchange: (key, userText, assistantText, limit = 25) => {
     const save = db.transaction(() => {
