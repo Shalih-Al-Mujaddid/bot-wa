@@ -48,6 +48,17 @@ try {
     changed.push('successful-message ACK');
   }
 
+  // On the first encrypted-message decrypt failure, include a pre-key bundle in
+  // the retry receipt. Baileys 6.7.24 otherwise sends keys only on retry #2,
+  // which can leave missing PN/LID sessions unable to recover group sender keys.
+  const retryRequest = 'await sendRetryRequest(node, !encNode)';
+  if (source.includes(retryRequest)) {
+    source = replaceOnce(source, retryRequest, 'await sendRetryRequest(node, true)', 'first-retry key bundle');
+    changed.push('first-retry key bundle');
+  } else if (!source.includes('await sendRetryRequest(node, true)')) {
+    throw new Error('encrypted-message retry anchor not found');
+  }
+
   // The retry mutex promise was not awaited, leaking WhatsApp 500/bad-request
   // failures as process-level unhandledRejection events.
   const retryCall = 'retryMutex.mutex(async () => {';
