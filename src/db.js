@@ -136,7 +136,7 @@ const q = {
       updated_at = datetime('now')`),
   topGameScores: db.prepare('SELECT number, name, points, wins FROM game_points WHERE group_jid = ? ORDER BY points DESC, wins DESC, name COLLATE NOCASE ASC LIMIT ?'),
   getAiHistory: db.prepare('SELECT role, content FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?'),
-  getAiHistoryWithTime: db.prepare('SELECT role, content, created_at FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?'),
+  getAiHistoryWithTime: db.prepare('SELECT seq, role, content, created_at FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?'),
   addAiHistory: db.prepare('INSERT INTO ai_history (conversation_key, role, content) VALUES (?, ?, ?)'),
   trimAiHistory: db.prepare('DELETE FROM ai_history WHERE conversation_key = ? AND seq NOT IN (SELECT seq FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?)'),
   setGrp: db.prepare(`INSERT INTO group_settings (jid, antilink, welcome, updated_at)
@@ -225,7 +225,7 @@ module.exports = {
     }
     const rows = [];
     for (const alias of aliases) rows.push(...q.getAiHistoryWithTime.all(alias, max));
-    return rows.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).slice(-max);
+    return rows.sort((a, b) => Number(a.seq) - Number(b.seq)).slice(-max);
   },
   recordUserActivity: (number, pushName, isGroup, primaryId = null) => {
     const cleanNumber = String(number || '').replace(/\D/g, '');
