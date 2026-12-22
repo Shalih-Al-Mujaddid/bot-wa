@@ -36,7 +36,7 @@ function buildMenu(commands, isOwner, isWhitelisted = true) {
     lines.push('┣━━ *' + label + '*');
     for (const [name, cmd] of groups[cat]) {
       const description = typeof cmd.desc === 'function' ? cmd.desc(P) : cmd.desc;
-      const shortDescription = String(description || '').replace(new RegExp('^' + P.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), '').trim();
+      const shortDescription = String(description || '').split('→')[0].trim();
       lines.push('┃ • ' + P + name + (shortDescription ? ' — ' + shortDescription.slice(0, 62) : ''));
     }
   }
