@@ -407,8 +407,11 @@ async function onMessage(sock, msg) {
 
   // Jawaban permainan tebak hero diproses sebelum pesan biasa diteruskan ke AI.
   if (!text.startsWith(config.prefix) && isGroup && commands.tebakhero && commands.tebakhero.handleAnswer) {
-    const handled = await commands.tebakhero.handleAnswer({ sock, msg, jid, sender, text });
-    if (handled) return;
+    const groupFeatures = db.getGroupSettings(jid);
+    if (groupFeatures.games) {
+      const handled = await commands.tebakhero.handleAnswer({ sock, msg, jid, sender, text });
+      if (handled) return;
+    }
   }
 
   // Pahami maksud pesan dengan model AI, bukan daftar frasa/regex yang kaku.
@@ -466,6 +469,9 @@ async function onMessage(sock, msg) {
           return reply('⛔ Akses publik hanya untuk menu hiburan. Ketik ' + config.prefix + 'menu');
         }
         if (cmd.group && !isGroup) return reply('⛔ Perintah ini hanya bisa digunakan di dalam grup.');
+        if (isGroup && cmd.category === 'hiburan' && !db.getGroupSettings(jid).games) {
+          return reply('🔕 Fitur game/hiburan sedang dimatikan di grup ini oleh admin.');
+        }
         if (!isOwner && rateLimited(sender)) return;
         let groupMeta = null;
         if (cmd.group) {
@@ -493,7 +499,7 @@ async function onMessage(sock, msg) {
           return reply(message, ...replyArgs);
         };
         const result = await cmd.run({
-          sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta,
+          sock, msg, jid, sender, userKey: resolvedUser && resolvedUser.primary_id, isOwner, isWhitelisted, isGroup, groupMeta,
           args: intent.args || [], reply: async (message, ...replyArgs) => {
             if (!isGroup && !['logdm', 'hapuslog'].includes(name) && typeof message === 'string') saveNonAiDm(message, 'out');
             return contextualReply(message, ...replyArgs);
@@ -576,6 +582,9 @@ async function onMessage(sock, msg) {
   if (cmd.group && !isGroup) {
     return reply('⛔ Perintah ini hanya bisa digunakan di dalam grup.');
   }
+  if (isGroup && cmd.category === 'hiburan' && !db.getGroupSettings(jid).games) {
+    return reply('🔕 Fitur game/hiburan sedang dimatikan di grup ini oleh admin.');
+  }
 
   let groupMeta = null;
   if (cmd.group) {
@@ -610,7 +619,7 @@ async function onMessage(sock, msg) {
   };
   try {
     await cmd.run({
-      sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply: commandReply, pendingPlay,
+      sock, msg, jid, sender, userKey: resolvedUser && resolvedUser.primary_id, isOwner, isWhitelisted, isGroup, groupMeta, args, reply: commandReply, pendingPlay,
       groupContext: isGroup ? (groupChatContext.get(jid) || []) : [],
     });
   } catch (error) {

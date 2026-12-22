@@ -113,6 +113,7 @@ module.exports = {
         `Admin     : ${admins.length}\n` +
         `Antilink  : ${gs.antilink ? 'ON' : 'OFF'}\n` +
         `Welcome   : ${gs.welcome ? 'ON' : 'OFF'}\n` +
+        `Game/Hiburan: ${gs.games ? 'ON' : 'OFF'}\n` +
         `Deskripsi :\n${meta.desc ? String(meta.desc).slice(0, 400) : '-'}`
       );
     },
@@ -149,6 +150,25 @@ module.exports = {
       }
       db.setGroupSetting(jid, 'welcome', mode === 'on');
       return reply(`👋 Welcome message di grup ini sekarang *${mode.toUpperCase()}*.`);
+    },
+  },
+
+  game: {
+    category: 'grup',
+    owner: false,
+    group: true,
+    admin: true,
+    desc: (p) => `Saklar game dan hiburan grup → ${p}game on/off`,
+    async run({ jid, args, reply }) {
+      const mode = String(args[0] || '').toLowerCase();
+      const current = db.getGroupSettings(jid);
+      if (mode !== 'on' && mode !== 'off') {
+        return reply(`🎮 Game/Hiburan grup: *${current.games ? 'ON' : 'OFF'}*\nFormat: ${config.prefix}game on/off`);
+      }
+      db.setGroupSetting(jid, 'games', mode === 'on');
+      return reply(mode === 'on'
+        ? '🎮 Fitur game dan hiburan grup diaktifkan.'
+        : '🔕 Fitur game dan hiburan grup dimatikan. Perintah hiburan tidak akan dijalankan di grup ini.');
     },
   },
 

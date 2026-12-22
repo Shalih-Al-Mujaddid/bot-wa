@@ -95,6 +95,26 @@ module.exports = {
     },
   },
 
+  self: {
+    category: 'owner',
+    owner: true,
+    desc: 'Aktifkan mode owner-only',
+    async run({ reply }) {
+      db.setSetting('bot_owner_only', '1');
+      return reply('🔒 Mode .self aktif. ZEN hanya merespons owner. Gunakan .public untuk membuka kembali.');
+    },
+  },
+
+  public: {
+    category: 'owner',
+    owner: true,
+    desc: 'Aktifkan mode publik sesuai aturan akses',
+    async run({ reply }) {
+      db.setSetting('bot_owner_only', '0');
+      return reply('🌐 Mode .public aktif. ZEN kembali merespons pengguna sesuai aturan akses dan whitelist.');
+    },
+  },
+
   lockbot: {
     category: 'owner',
     owner: true,

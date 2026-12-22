@@ -4,36 +4,44 @@ const db = require('../db');
 const { formatUptime } = require('../utils');
 
 const CATEGORY_LABELS = {
-  umum: 'Perintah Umum',
-  grup: 'Perintah Grup',
-  hiburan: 'Perintah Hiburan',
-  owner: 'Perintah Owner',
+  umum: 'UMUM',
+  ai: 'AI',
+  hiburan: 'HIBURAN',
+  grup: 'ADMIN GRUP',
+  owner: 'OWNER',
 };
 
 function buildMenu(commands, isOwner, isWhitelisted = true) {
   const P = config.prefix;
-  const groups = { umum: [], grup: [], hiburan: [], owner: [] };
+  const groups = { umum: [], ai: [], hiburan: [], grup: [], owner: [] };
   const isPublic = !isOwner && !isWhitelisted && !config.publicAccess;
 
   for (const [name, cmd] of Object.entries(commands)) {
-    if (cmd.hidden) continue;
-    if (cmd.owner && !isOwner) continue;
-    const cat = cmd.category && groups[cmd.category] ? cmd.category : 'umum';
-    if (isPublic && cat !== 'hiburan') continue;
+    if (cmd.hidden || (cmd.owner && !isOwner)) continue;
+    let cat = cmd.category && groups[cmd.category] ? cmd.category : 'umum';
+    if (name === 'ai') cat = 'ai';
+    if (cat === 'grup') cat = 'grup';
+    if (isPublic && !['ai', 'hiburan'].includes(cat) && name !== 'menu') continue;
     groups[cat].push([name, cmd]);
   }
 
-  const accessText = isOwner ? '👑 Owner' : config.publicAccess ? '🌐 Publik (Semua fitur non-owner)' : isWhitelisted ? '✅ Terdaftar' : '🌐 Publik (Hiburan)';
-  let text = `╭─「 *${config.botName}* 」\n│ Akses  : ${accessText}\n│ Prefix : ${P}`;
+  const accessText = isOwner ? 'OWNER' : config.publicAccess ? 'PUBLIK' : isWhitelisted ? 'TERDAFTAR' : 'PUBLIK TERBATAS';
+  const lines = [
+    '╭━━「 *' + config.botName + '* 」',
+    '┃ akses: ' + accessText,
+    '┃ prefix: ' + P,
+  ];
   for (const [cat, label] of Object.entries(CATEGORY_LABELS)) {
     if (!groups[cat].length) continue;
-    text += `\n│\n│ *${label}*\n`;
-    text += groups[cat]
-      .map(([n]) => `│ • ${P}${n}`)
-      .join('\n');
+    lines.push('┣━━ *' + label + '*');
+    for (const [name, cmd] of groups[cat]) {
+      const description = typeof cmd.desc === 'function' ? cmd.desc(P) : cmd.desc;
+      const shortDescription = String(description || '').split('→')[0].trim();
+      lines.push('┃ • ' + P + name + (shortDescription ? ' — ' + shortDescription.slice(0, 62) : ''));
+    }
   }
-  text += '\n╰──────────────';
-  return text;
+  lines.push('╰━━━━━━━━━━━━');
+  return lines.join('\n');
 }
 
 module.exports = function createUmumCommands(getCommands) {
