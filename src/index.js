@@ -22,6 +22,8 @@ const { commands } = require('./commands');
 const { startAdminApi } = require('./adminApi');
 const ai = require('./ai');
 const aiQueue = require('./aiQueue');
+const { reportError } = require('./errorReporter');
+const { createEncryptedBackup } = require('../scripts/backup');
 const { log, getSenderNumber, extractText, getMessageContextInfo, toNum, jidToNumber, normalizeNumber, isParticipantAdmin } = require('./utils');
 
 // Bersihkan chat_logs yang melewati retensi 30 hari saat startup dan cek berkala.
@@ -62,6 +64,19 @@ const runtime = {
 // ---------- Rate limit (anti flood), owner dikecualikan ----------
 const hits = new Map();
 const pendingPlay = new Map();
+const commandCooldowns = new Map();
+const HEAVY_COMMAND_COOLDOWN_MS = 4000;
+function checkCommandCooldown(sender, command) {
+  const key = String(sender) + ':' + String(command);
+  const now = Date.now();
+  const until = commandCooldowns.get(key) || 0;
+  if (until > now) return Math.ceil((until - now) / 1000);
+  commandCooldowns.set(key, now + HEAVY_COMMAND_COOLDOWN_MS);
+  if (commandCooldowns.size > 5000) {
+    for (const [entry, expiry] of commandCooldowns) if (expiry <= now) commandCooldowns.delete(entry);
+  }
+  return 0;
+}
 // Konteks obrolan grup sementara agar AI memahami suasana tanpa membalas setiap pesan.
 const groupChatContext = new Map();
 function rateLimited(sender) {
@@ -307,6 +322,8 @@ async function onMessage(sock, msg) {
       commands.play && commands.play.handleSelection) {
     const selectionSender = getSenderNumber(msg, sock);
     if (selectionSender) {
+      const waitSeconds = checkCommandCooldown(selectionSender, 'play');
+      if (waitSeconds) { await sock.sendMessage(jid, { text: '⏳ tunggu ' + waitSeconds + ' detik sebelum memakai .play lagi' }, { quoted: msg }); return; }
       const handled = await commands.play.handleSelection({
         sock,
         msg,
@@ -578,16 +595,27 @@ async function onMessage(sock, msg) {
     }
   }
 
+  const cooldownCommands = new Set(['ai', 'play', 'bratb', 'bratk']);
+  if (cooldownCommands.has(name)) {
+    const waitSeconds = checkCommandCooldown(sender, name);
+    if (waitSeconds) return reply('⏳ tunggu ' + waitSeconds + ' detik sebelum memakai ' + config.prefix + name + ' lagi');
+  }
   log.info(`OK       ${sender}${isOwner ? ' (owner)' : isWhitelisted ? '' : ' (publik)'} -> ${config.prefix}${name}`);
   if (!isGroup && !['logdm', 'hapuslog'].includes(name)) saveNonAiDm(text, 'in');
   const commandReply = async (message, ...replyArgs) => {
     if (!isGroup && !['logdm', 'hapuslog'].includes(name) && typeof message === 'string') saveNonAiDm(message, 'out');
     return reply(message, ...replyArgs);
   };
-  await cmd.run({
-    sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply: commandReply, pendingPlay,
-    groupContext: isGroup ? (groupChatContext.get(jid) || []) : [],
-  });
+  try {
+    await cmd.run({
+      sock, msg, jid, sender, isOwner, isWhitelisted, isGroup, groupMeta, args, reply: commandReply, pendingPlay,
+      groupContext: isGroup ? (groupChatContext.get(jid) || []) : [],
+    });
+  } catch (error) {
+    log.error('Command .' + name + ' gagal:', error && (error.stack || error.message) || error);
+    await reportError(sock, config, '.' + name, error);
+    return reply('⚠️ perintah gagal diproses. owner sudah diberi laporan jika notifikasi tersedia');
+  }
 }
 
 // ---------- Koneksi WhatsApp ----------
@@ -649,6 +677,42 @@ async function start() {
       runtime.pairingCode = null;
       runtime.user = (sock.user && sock.user.id) || null;
       log.info(`✅ Terhubung sebagai ${sock.user && sock.user.id}`);
+      if (!config.backupTimerStarted) {
+        config.backupTimerStarted = true;
+        const runBackupIfDue = async () => {
+          if (!process.env.BACKUP_KEY) {
+            if (!config.backupKeyWarningShown) {
+              config.backupKeyWarningShown = true;
+              log.warn('BACKUP_KEY belum diset; backup otomatis terenkripsi dilewati.');
+            }
+            return;
+          }
+          const last = Number(db.getSetting('last_encrypted_backup_at', '0')) || 0;
+          if (Date.now() - last < 24 * 60 * 60 * 1000) return;
+          let encryptedPath = null;
+          try {
+            const backup = await createEncryptedBackup(db);
+            encryptedPath = backup.path;
+            for (const owner of config.owners) {
+              await sock.sendMessage(owner + '@s.whatsapp.net', {
+                document: fs.readFileSync(encryptedPath),
+                mimetype: 'application/octet-stream',
+                fileName: backup.fileName,
+                caption: '🔐 Backup database + sesi ZEN terenkripsi otomatis.',
+              });
+            }
+            db.setSetting('last_encrypted_backup_at', String(Date.now()));
+            log.info('Backup terenkripsi berhasil dikirim ke DM owner.');
+          } catch (error) {
+            log.error('Backup terenkripsi gagal:', error && (error.stack || error.message) || error);
+            await reportError(sock, config, 'backup otomatis', error);
+          } finally {
+            if (encryptedPath) { try { fs.unlinkSync(encryptedPath); } catch (error) { log.warn('Gagal menghapus file backup sementara:', error.message); } }
+          }
+        };
+        setTimeout(runBackupIfDue, 30_000).unref();
+        setInterval(runBackupIfDue, 60 * 60 * 1000).unref();
+      }
     }
 
     if (connection === 'close') {
@@ -688,7 +752,12 @@ async function start() {
     if (type !== 'notify') return;
     for (const msg of messages) {
       try { await onMessage(sock, msg); }
-      catch (e) { log.error('Error menangani pesan:', e && (e.stack || e.message) || e); }
+      catch (e) {
+        log.error('Error menangani pesan:', e && (e.stack || e.message) || e);
+        const incoming = extractText(msg).trim();
+        const command = incoming.startsWith(config.prefix) ? incoming.split(/\\s+/)[0].slice(0, 40) : 'message handler';
+        await reportError(sock, config, command, e);
+      }
     }
   });
 
