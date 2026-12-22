@@ -18,17 +18,18 @@ const {
 
 const config = require('./config');
 const db = require('./db');
-// Bersihkan chat_logs yang melewati retensi 30 hari saat startup dan cek berkala.
-try { db.pruneChatLogsIfDue(); } catch (e) { log && log.warn && log.warn('Auto-prune chat_logs gagal:', e && e.message); }
-setInterval(() => {
-  try { db.pruneChatLogsIfDue(); }
-  catch (e) { log.warn('Auto-prune chat_logs gagal:', e && e.message); }
-}, 6 * 60 * 60 * 1000).unref();
 const { commands } = require('./commands');
 const { startAdminApi } = require('./adminApi');
 const ai = require('./ai');
 const aiQueue = require('./aiQueue');
 const { log, getSenderNumber, extractText, getMessageContextInfo, toNum, jidToNumber, normalizeNumber, isParticipantAdmin } = require('./utils');
+
+// Bersihkan chat_logs yang melewati retensi 30 hari saat startup dan cek berkala.
+try { db.pruneChatLogsIfDue(); } catch (e) { log.warn('Auto-prune chat_logs gagal:', e && e.message); }
+setInterval(() => {
+  try { db.pruneChatLogsIfDue(); }
+  catch (e) { log.warn('Auto-prune chat_logs gagal:', e && e.message); }
+}, 6 * 60 * 60 * 1000).unref();
 
 // Muat prefix tersimpan dari SQLite jika ada
 const savedPrefix = db.getSetting('prefix');
@@ -443,7 +444,7 @@ async function onMessage(sock, msg) {
       const cmd = commands[name];
       if (cmd) {
         if (cmd.owner && !isOwner) return reply('⛔ Perintah ini khusus owner.');
-        if (!isWhitelisted && cmd.category !== 'hiburan' && name !== 'menu') {
+        if (!isWhitelisted && cmd.category !== 'hiburan' && name !== 'menu' && !['logdm', 'hapuslog'].includes(name)) {
           return reply('⛔ Akses publik hanya untuk menu hiburan. Ketik ' + config.prefix + 'menu');
         }
         if (cmd.group && !isGroup) return reply('⛔ Perintah ini hanya bisa digunakan di dalam grup.');
