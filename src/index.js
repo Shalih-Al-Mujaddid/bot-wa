@@ -282,6 +282,7 @@ async function onMessage(sock, msg) {
           return;
         } catch (e) {
           log.warn('Gagal memulai mode roasting:', e && (e.stack || e.message) || e);
+          await reportError(sock, config, 'roast_start', e);
           return reply('⚠️ ZEN lagi gagal nyiapin roasting. coba sekali lagi');
         }
       }
@@ -307,6 +308,7 @@ async function onMessage(sock, msg) {
         return sock.sendMessage(jid, { text: compactRoast(roastAnswer) }, { quoted: msg });
       } catch (e) {
         log.warn('Roasting AI gagal:', e && (e.stack || e.message) || e);
+        await reportError(sock, config, 'roast', e);
         return;
       }
     }
@@ -544,6 +546,7 @@ async function onMessage(sock, msg) {
       // Catat detailnya di log agar owner bisa memeriksa tanpa mengganggu percakapan.
       if (e && e.code === 'AI_QUEUE_FULL') return reply('⏳ AI sedang ramai. Coba kirim pesan lagi sebentar ya.');
       log.warn('AI gagal menjawab setelah mencoba provider cadangan:', e && e.message);
+      await reportError(sock, config, '.ai / AI reply', e);
       return;
     }
   }
