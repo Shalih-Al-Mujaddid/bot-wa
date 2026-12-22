@@ -84,7 +84,20 @@ CREATE TABLE IF NOT EXISTS user_activity (
   dm_message_count INTEGER NOT NULL DEFAULT 0,
   group_message_count INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS idx_user_activity_last_seen ON user_activity(last_seen);`);
+CREATE INDEX IF NOT EXISTS idx_user_activity_last_seen ON user_activity(last_seen);
+`);
+
+db.exec('CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, primary_id TEXT NOT NULL UNIQUE, phone_number TEXT, push_name TEXT NOT NULL DEFAULT \'\', first_seen TEXT NOT NULL DEFAULT (datetime(\'now\')), last_seen TEXT NOT NULL DEFAULT (datetime(\'now\')), message_count INTEGER NOT NULL DEFAULT 0, dm_message_count INTEGER NOT NULL DEFAULT 0, group_message_count INTEGER NOT NULL DEFAULT 0, log_opt_in INTEGER NOT NULL DEFAULT 0 CHECK (log_opt_in IN (0,1)))');
+db.exec('CREATE TABLE IF NOT EXISTS lid_map (jid TEXT PRIMARY KEY, primary_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime(\'now\')))');
+db.exec('CREATE INDEX IF NOT EXISTS idx_lid_map_primary_id ON lid_map(primary_id)');
+db.exec('CREATE TABLE IF NOT EXISTS chat_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, primary_id TEXT NOT NULL, direction TEXT NOT NULL CHECK (direction IN (\'in\',\'out\')), content TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime(\'now\')))');
+db.exec('CREATE INDEX IF NOT EXISTS idx_chat_logs_user_time ON chat_logs(primary_id, created_at)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_chat_logs_created_at ON chat_logs(created_at)');
+const backfillUsers = db.transaction(() => {
+  db.prepare('INSERT OR IGNORE INTO users (primary_id, phone_number, push_name, first_seen, last_seen, message_count, dm_message_count, group_message_count) SELECT number || \'@s.whatsapp.net\', number, push_name, first_seen, last_seen, message_count, dm_message_count, group_message_count FROM user_activity ORDER BY first_seen ASC, number ASC').run();
+  db.prepare('INSERT OR IGNORE INTO lid_map (jid, primary_id) SELECT number || \'@s.whatsapp.net\', number || \'@s.whatsapp.net\' FROM user_activity').run();
+});
+backfillUsers();
 
 const q = {
   has:    db.prepare('SELECT 1 FROM access WHERE number = ?'),
@@ -123,7 +136,7 @@ const q = {
       updated_at = datetime('now')`),
   topGameScores: db.prepare('SELECT number, name, points, wins FROM game_points WHERE group_jid = ? ORDER BY points DESC, wins DESC, name COLLATE NOCASE ASC LIMIT ?'),
   getAiHistory: db.prepare('SELECT role, content FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?'),
-  getAiHistoryWithTime: db.prepare('SELECT role, content, created_at FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?'),
+  getAiHistoryWithTime: db.prepare('SELECT seq, role, content, created_at FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?'),
   addAiHistory: db.prepare('INSERT INTO ai_history (conversation_key, role, content) VALUES (?, ?, ?)'),
   trimAiHistory: db.prepare('DELETE FROM ai_history WHERE conversation_key = ? AND seq NOT IN (SELECT seq FROM ai_history WHERE conversation_key = ? ORDER BY seq DESC LIMIT ?)'),
   setGrp: db.prepare(`INSERT INTO group_settings (jid, antilink, welcome, updated_at)
@@ -138,18 +151,93 @@ const q = {
       group_message_count = user_activity.group_message_count + excluded.group_message_count`),
   activityCount: db.prepare('SELECT COUNT(*) AS total, SUM(CASE WHEN dm_message_count > 0 THEN 1 ELSE 0 END) AS dm_users, SUM(CASE WHEN group_message_count > 0 THEN 1 ELSE 0 END) AS group_users FROM user_activity'),
   listDmActivity: db.prepare('SELECT number, push_name, first_seen, last_seen, message_count, dm_message_count, group_message_count FROM user_activity WHERE dm_message_count > 0 ORDER BY last_seen DESC LIMIT ? OFFSET ?'),
+  listDmUsers: db.prepare('SELECT id, primary_id, phone_number AS number, push_name, first_seen, last_seen, message_count, dm_message_count, group_message_count FROM users WHERE dm_message_count > 0 ORDER BY id ASC LIMIT ? OFFSET ?'),
+  userStats: db.prepare('SELECT COUNT(*) AS total, SUM(CASE WHEN dm_message_count > 0 THEN 1 ELSE 0 END) AS dm_users, SUM(CASE WHEN group_message_count > 0 THEN 1 ELSE 0 END) AS group_users FROM users'),
+  userByPrimary: db.prepare('SELECT * FROM users WHERE primary_id = ?'),
+  userByPhone: db.prepare('SELECT * FROM users WHERE phone_number = ?'),
+  userById: db.prepare('SELECT * FROM users WHERE id = ?'),
+  mapByJid: db.prepare('SELECT primary_id FROM lid_map WHERE jid = ?'),
+  mapJid: db.prepare('INSERT INTO lid_map (jid, primary_id) VALUES (?, ?) ON CONFLICT(jid) DO UPDATE SET primary_id = excluded.primary_id'),
+  upsertUser: db.prepare('INSERT INTO users (primary_id, phone_number, push_name) VALUES (?, ?, ?) ON CONFLICT(primary_id) DO UPDATE SET phone_number = COALESCE(excluded.phone_number, users.phone_number), push_name = CASE WHEN excluded.push_name <> \'\' THEN excluded.push_name ELSE users.push_name END, last_seen = datetime(\'now\')'),
+  bumpUserActivity: db.prepare('UPDATE users SET push_name = CASE WHEN ? <> \'\' THEN ? ELSE push_name END, last_seen = datetime(\'now\'), message_count = message_count + 1, dm_message_count = dm_message_count + ?, group_message_count = group_message_count + ? WHERE primary_id = ?'),
 };
 
+function normalizeIdentityJid(value) {
+  if (typeof value !== 'string') return null;
+  const raw = value.trim().toLowerCase();
+  const at = raw.indexOf('@');
+  if (at <= 0) return null;
+  const local = raw.slice(0, at).split(':')[0];
+  const domain = raw.slice(at + 1);
+  if (domain === 's.whatsapp.net' && /^\d{8,15}$/.test(local)) return local + '@s.whatsapp.net';
+  if (domain === 'lid' && /^\d{5,30}$/.test(local)) return local + '@lid';
+  return null;
+}
+function resolveUserKey(jid, msg) {
+  const key = (msg && msg.key) || {};
+  const candidates = [];
+  const add = (value) => {
+    const normalized = normalizeIdentityJid(value);
+    if (normalized && !candidates.includes(normalized)) candidates.push(normalized);
+  };
+  add(jid); add(key.remoteJid); add(key.remoteJidAlt); add(key.senderPn);
+  add(key.participant); add(key.participantAlt); add(key.participantPn);
+  const pn = candidates.find((value) => value.endsWith('@s.whatsapp.net')) || null;
+  const lid = candidates.find((value) => value.endsWith('@lid')) || null;
+  if (!pn && !lid) return null;
+  let primaryId = null;
+  for (const candidate of [pn, lid, ...candidates]) {
+    if (!candidate) continue;
+    const mapped = q.mapByJid.get(candidate);
+    if (mapped && mapped.primary_id) { primaryId = mapped.primary_id; break; }
+  }
+  if (!primaryId) primaryId = pn || lid;
+  const existingUser = q.userByPrimary.get(primaryId);
+  const phoneNumber = pn ? pn.slice(0, pn.indexOf('@')) : ((existingUser && existingUser.phone_number) || (primaryId.endsWith('@s.whatsapp.net') ? primaryId.split('@')[0] : null));
+  const pushName = String((msg && msg.pushName) || '').slice(0, 80);
+  q.upsertUser.run(primaryId, phoneNumber, pushName);
+  for (const candidate of candidates) q.mapJid.run(candidate, primaryId);
+  return { primary_id: primaryId, phone_number: phoneNumber, user_id: (q.userByPrimary.get(primaryId) || {}).id || null };
+}
 module.exports = {
   raw: db,
-  recordUserActivity: (number, pushName, isGroup) => {
+  resolveUserKey,
+  findUserForDetail: (target) => {
+    const value = String(target || '').trim();
+    if (/^\d{1,9}$/.test(value)) return q.userById.get(Number(value)) || null;
+    const normalizedJid = normalizeIdentityJid(value);
+    if (normalizedJid) {
+      const mapped = q.mapByJid.get(normalizedJid);
+      return mapped ? (q.userByPrimary.get(mapped.primary_id) || null) : null;
+    }
+    const number = value.replace(/\D/g, '');
+    if (/^\d{8,15}$/.test(number)) return q.userByPhone.get(number) || null;
+    return null;
+  },
+  getAiHistoryForUser: (primaryId, limit = 12) => {
+    const max = Math.max(2, Math.min(30, Number(limit) || 12));
+    const aliases = db.prepare('SELECT jid FROM lid_map WHERE primary_id = ?').all(String(primaryId)).map((row) => row.jid);
+    if (!aliases.includes(String(primaryId))) aliases.push(String(primaryId));
+    const user = q.userByPrimary.get(String(primaryId));
+    if (user && user.phone_number) {
+      const pnJid = user.phone_number + '@s.whatsapp.net';
+      if (!aliases.includes(pnJid)) aliases.push(pnJid);
+    }
+    const rows = [];
+    for (const alias of aliases) rows.push(...q.getAiHistoryWithTime.all(alias, max));
+    return rows.sort((a, b) => Number(a.seq) - Number(b.seq)).slice(-max);
+  },
+  recordUserActivity: (number, pushName, isGroup, primaryId = null) => {
     const cleanNumber = String(number || '').replace(/\D/g, '');
     if (!/^\d{8,15}$/.test(cleanNumber)) return false;
     q.recordActivity.run(cleanNumber, String(pushName || '').slice(0, 80), isGroup ? 0 : 1, isGroup ? 1 : 0);
+    const key = primaryId || (cleanNumber + '@s.whatsapp.net');
+    q.upsertUser.run(String(key), cleanNumber, String(pushName || '').slice(0, 80));
+    q.bumpUserActivity.run(String(pushName || '').slice(0, 80), String(pushName || '').slice(0, 80), isGroup ? 0 : 1, isGroup ? 1 : 0, String(key));
     return true;
   },
-  getUserActivityStats: () => q.activityCount.get(),
-  listDmUsers: (limit = 30, offset = 0) => q.listDmActivity.all(Math.max(1, Math.min(100, Number(limit) || 30)), Math.max(0, Number(offset) || 0)),
+  getUserActivityStats: () => q.userStats.get(),
+  listDmUsers: (limit = 30, offset = 0) => q.listDmUsers.all(Math.max(1, Math.min(100, Number(limit) || 30)), Math.max(0, Number(offset) || 0)),
   hasAccess: (n) => !!q.has.get(String(n)),
   addAccess: (n, label, by) => {
     const r = q.add.run(String(n), label || '', String(by));

@@ -85,8 +85,9 @@ async function onMessage(sock, msg) {
   const isGroup = jid.endsWith('@g.us');
   // Simpan pemetaan LID owner -> nomor asli saat WhatsApp menyediakan PN/Alt.
   // Pemetaan ini persisten di SQLite agar identitas owner tetap dikenali di grup.
-  const rawSenderJid = isGroup ? (msg.key.participant || '') : jid;
-  let sender = getSenderNumber(msg, sock);
+  const rawSenderJid = isGroup ? (msg.key.participant || msg.key.participantAlt || '') : jid;
+  const resolvedUser = db.resolveUserKey(rawSenderJid, msg);
+  let sender = getSenderNumber(msg, sock) || (resolvedUser && resolvedUser.phone_number) || null;
   if (sender && config.owners.includes(sender) && rawSenderJid.endsWith('@lid')) {
     db.setSetting('owner_lid:' + rawSenderJid, sender);
   }
@@ -97,7 +98,7 @@ async function onMessage(sock, msg) {
   if (!sender) { log.warn('Pengirim tidak dapat diverifikasi -> ditolak'); return; }
   // Catat aktivitas tanpa menyimpan isi pesan: nomor, nama profil, waktu, dan hitungan DM/grup.
   // Data ini dipakai untuk statistik owner; isi percakapan tetap berada di ai_history terpisah.
-  try { db.recordUserActivity(sender, msg.pushName || '', isGroup); }
+  try { db.recordUserActivity(sender, msg.pushName || '', isGroup, resolvedUser && resolvedUser.primary_id); }
   catch (e) { log.warn('Gagal mencatat aktivitas pengguna:', e && e.message); }
   const isOwner = config.owners.includes(sender);
   const isWhitelisted = config.publicAccess || isOwner || db.hasAccess(sender);
