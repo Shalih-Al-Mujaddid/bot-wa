@@ -163,7 +163,7 @@ module.exports = {
       const mode = String(args[0] || '').toLowerCase();
       const current = db.getGroupSettings(jid);
       if (mode !== 'on' && mode !== 'off') {
-        return reply(`🎮 Game/Hiburan grup: *${current.games ? 'ON' : 'OFF'}*\\nFormat: ${config.prefix}game on/off`);
+        return reply(`🎮 Game/Hiburan grup: *${current.games ? 'ON' : 'OFF'}*\nFormat: ${config.prefix}game on/off`);
       }
       db.setGroupSetting(jid, 'games', mode === 'on');
       return reply(mode === 'on'
