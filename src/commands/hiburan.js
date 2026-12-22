@@ -15,6 +15,25 @@ const aiService = require('../ai');
 
 const execFileAsync = promisify(execFile);
 
+const MAX_PLAY_AUDIO_BYTES = 20 * 1024 * 1024;
+const MAX_PLAY_AUDIO_SECONDS = 15 * 60;
+
+async function getAudioDurationSeconds(filePath) {
+  let stderr = '';
+  try {
+    const result = await execFileAsync(ffmpegPath, ['-hide_banner', '-i', filePath], {
+      timeout: 12_000,
+      maxBuffer: 1024 * 1024,
+    });
+    stderr = result.stderr || '';
+  } catch (error) {
+    stderr = String(error && error.stderr || '');
+  }
+  const match = stderr.match(/Duration:\s*(\d{2,}):(\d{2}):(\d{2}(?:\.\d+)?)/i);
+  if (!match) throw new Error('Durasi MP3 tidak dapat diverifikasi atau file tidak valid.');
+  return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+}
+
 function unwrapMessage(m) {
   if (!m) return null;
   return (m.ephemeralMessage && m.ephemeralMessage.message) ||
@@ -44,8 +63,8 @@ async function videoToWebp(buffer) {
   const id = crypto.randomBytes(6).toString('hex');
   const inPath = path.join(os.tmpdir(), `wa-in-${id}.mp4`);
   const outPath = path.join(os.tmpdir(), `wa-out-${id}.webp`);
-  fs.writeFileSync(inPath, buffer);
   try {
+    fs.writeFileSync(inPath, buffer, { flag: 'wx' });
     await execFileAsync(ffmpegPath, [
       '-y', '-i', inPath,
       '-t', '7',
@@ -143,6 +162,7 @@ async function renderBratSticker(text, size = 'big') {
 
   // Gaya referensi Pinterest: bidang abu-abu sangat muda, teks hitam,
   // sans-serif condensed, rata kiri, dan rapat seperti meme tipografi.
+  // Bratb/bratk dirender langsung ke Buffer; tidak membuat file sementara di disk.
   const svg = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
     <rect width="512" height="512" fill="#F3F3F3"/>
     <text text-anchor="start" font-family="DejaVu Sans Condensed, Liberation Sans Narrow, Arial, sans-serif"
@@ -420,7 +440,7 @@ async function findOpenLicensedArchiveTrack(video) {
     if (!archiveLicenseAllowed(licenseurl)) continue;
     const files = (metadata && metadata.files || []).filter((file) => {
       const name = String(file.name || '').toLowerCase();
-      return name.endsWith('.mp3') && !name.includes('__ia_thumb') && Number(file.size || 0) > 0 && Number(file.size || 0) <= 30 * 1024 * 1024;
+      return name.endsWith('.mp3') && !name.includes('__ia_thumb') && Number(file.size || 0) > 0 && Number(file.size || 0) <= MAX_PLAY_AUDIO_BYTES;
     }).sort((a, b) => Number(a.size || 0) - Number(b.size || 0));
     if (!files.length) continue;
     return { id: item.identifier, title: meta.title || item.title || title, artist: meta.creator || item.creator || artist, year: meta.year || item.year || (String(meta.date || item.date || '').match(/\b\d{4}\b/) || [])[0] || '', licenseurl, url: 'https://archive.org/download/' + encodeURIComponent(item.identifier) + '/' + files[0].name.split('/').map(encodeURIComponent).join('/') };
@@ -972,18 +992,49 @@ module.exports = {
           return true;
         }
 
-        const audio = await fetchBuffer(track.url, 60000, 30 * 1024 * 1024);
-        if (!audio || audio.length < 1000) throw new Error('File MP3 kosong atau tidak valid');
-        const fileName = String(track.title || video.title || 'audio').replace(/[^\w\s-]/g, '').trim().slice(0, 80) || 'audio';
-        await reply('🎵 *' + track.title + '*\n👤 ' + (track.artist || 'Artis tidak tercantum') + '\n📅 ' + (track.year || 'Tahun tidak tercantum') + '\n📜 Lisensi: ' + track.licenseurl + '\n🔗 Sumber: https://archive.org/details/' + track.id);
-        if (pending.asDocument) {
-          await sock.sendMessage(jid, { document: audio, mimetype: 'audio/mpeg', fileName: fileName + '.mp3' }, { quoted: msg });
-        } else {
-          await sock.sendMessage(jid, { audio, mimetype: 'audio/mpeg', fileName: fileName + '.mp3', ptt: false }, { quoted: msg });
+        let tempAudioPath = null;
+        try {
+          const audio = await fetchBuffer(track.url, 60000, MAX_PLAY_AUDIO_BYTES);
+          if (!audio || audio.length < 1000) throw new Error('File MP3 kosong atau tidak valid.');
+          if (audio.length > MAX_PLAY_AUDIO_BYTES) throw new Error('Ukuran MP3 melebihi batas 20 MB.');
+
+          tempAudioPath = path.join(os.tmpdir(), 'zen-play-' + crypto.randomBytes(10).toString('hex') + '.mp3');
+          await fs.promises.writeFile(tempAudioPath, audio, { flag: 'wx' });
+          const durationSeconds = await getAudioDurationSeconds(tempAudioPath);
+          if (durationSeconds > MAX_PLAY_AUDIO_SECONDS) {
+            throw new Error('Durasi audio terlalu panjang (maksimal 15 menit).');
+          }
+
+          const fileName = String(track.title || video.title || 'audio').replace(/[^\w\s-]/g, '').trim().slice(0, 80) || 'audio';
+          const sourceLink = track.sourceLink || (track.id
+            ? 'https://archive.org/details/' + track.id
+            : track.url);
+          await reply('🎵 *' + track.title + '*\n👤 ' + (track.artist || 'Artis tidak tercantum') + '\n📅 ' + (track.year || 'Tahun tidak tercantum') + '\n📜 Lisensi: ' + track.licenseurl + '\n🔗 Sumber: ' + sourceLink);
+          if (pending.asDocument) {
+            await sock.sendMessage(jid, { document: audio, mimetype: 'audio/mpeg', fileName: fileName + '.mp3' }, { quoted: msg });
+          } else {
+            await sock.sendMessage(jid, { audio, mimetype: 'audio/mpeg', fileName: fileName + '.mp3', ptt: false }, { quoted: msg });
+          }
+        } finally {
+          if (tempAudioPath) {
+            try { await fs.promises.unlink(tempAudioPath); }
+            catch (cleanupError) {
+              if (cleanupError.code !== 'ENOENT') log.warn('Gagal menghapus MP3 sementara:', cleanupError.message);
+            }
+          }
         }
       } catch (e) {
-        log.error('Play selection error:', e && e.message);
-        await reply(`⚠️ Audio *${video.title}* belum berhasil dikirim. Ini tautan lagunya agar tetap bisa diputar:\n${video.url}`);
+        const errorMessage = String(e && e.message || '');
+        log.error('Play selection error:', errorMessage);
+        let userMessage = 'Audio gagal diunduh atau dikirim. Coba lagi beberapa saat.';
+        if (/Ukuran file terlalu besar|melebihi batas 20 MB/i.test(errorMessage)) {
+          userMessage = 'Ukuran audio terlalu besar. Batas pengiriman adalah 20 MB.';
+        } else if (/Durasi audio terlalu panjang/i.test(errorMessage)) {
+          userMessage = 'Durasi audio melebihi batas 15 menit, jadi tidak dikirim.';
+        } else if (/Durasi MP3 tidak dapat diverifikasi|tidak valid|kosong/i.test(errorMessage)) {
+          userMessage = 'File audio tidak valid atau durasinya tidak bisa diperiksa. Coba pilih lagu lain.';
+        }
+        await reply(`⚠️ ${userMessage}\nKamu tetap bisa memutarnya melalui YouTube:\n${video.url}`);
       }
       return true;
     },
